@@ -1,12 +1,20 @@
-import { useState } from 'react'
-import Tri from './Tri'
+import { useEffect, useState } from 'react'
 import { login } from '../lib/auth'
+import { CloseIcon } from './Icons'
 
-export default function LoginPage({ members = [], onSuccess, onCancel }) {
+export default function LoginPage({ members = [], logoUrl, onSuccess, onCancel }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === 'Escape') onCancel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onCancel])
 
   const handleQuickSelect = (accountUsername, defaultPassword = 'magang2026') => {
     setUsername(accountUsername)
@@ -27,47 +35,68 @@ export default function LoginPage({ members = [], onSuccess, onCancel }) {
   }
 
   return (
-    <section
-      className="hero fixed inset-0 z-[100] overflow-auto bg-canvas"
-      aria-label="Login anggota magang dan admin"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="login-dialog-title"
+      data-lenis-prevent
+      className="fixed inset-0 z-[100] overflow-y-auto bg-[var(--bg-canvas)]"
     >
-      <div className="hero-lines pointer-events-none absolute inset-0" aria-hidden="true" />
-
-      <div className="relative mx-auto flex min-h-full w-full max-w-[1280px] flex-col px-5 py-6">
-        {/* Top Header */}
-        <div className="flex items-center justify-between gap-4">
-          <div className="wide flex items-center gap-2.5 text-[19px]">
-            <span className="grid h-[34px] w-[34px] shrink-0 place-items-center bg-brand [clip-path:polygon(0_0,100%_0,100%_calc(100%-6px),calc(100%-6px)_100%,0_100%)]">
-              <Tri size={24} />
-            </span>
-            <span className="hidden min-[560px]:inline">PERKUMPULAN MANUSIA PINTER</span>
+      <div className="editorial-container flex min-h-full flex-col py-6">
+        {/* Baris atas */}
+        <div className="flex items-center justify-between gap-4 border-b border-[var(--border-rule)] pb-4">
+          <div className="flex items-center gap-3">
+            <img
+              src={logoUrl || '/logo-kemhan.png'}
+              alt="Logo Kementerian Pertahanan RI"
+              width="40"
+              height="40"
+              decoding="async"
+              className="h-10 w-10 shrink-0 object-contain"
+            />
+            <div>
+              <div className="font-serif text-base font-semibold text-[var(--text-primary)]">
+                Portal Pengelolaan Laporan Magang
+              </div>
+              <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                Ditjen Kuathan Kemhan RI · SMKN 20 Jakarta
+              </div>
+            </div>
           </div>
-          <button className="btn btn-g" type="button" onClick={onCancel}>
-            ← Kembali ke arena
+
+          <button
+            type="button"
+            onClick={onCancel}
+            className="btn-outline text-xs"
+            aria-label="Kembali ke halaman laporan"
+          >
+            <CloseIcon size={16} />
+            <span>Kembali ke Laporan</span>
           </button>
         </div>
 
-        {/* Main Content Grid */}
-        <div className="my-auto grid items-center gap-10 py-12 lg:grid-cols-12">
-          {/* Left Column: Info & Quick Demo Select */}
+        {/* Grid konten login */}
+        <div className="my-auto grid items-center gap-10 py-10 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <div className="mb-5 inline-flex items-center gap-2.5 border border-brand/40 bg-brand/10 px-3 py-1.5 font-mono text-xs uppercase tracking-[0.04em] text-brand">
-              <Tri size={18} variant="onDark" />
-              Portal Kegiatan // Anggota Magang &amp; Admin
+            <div className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--brand-crimson)]">
+              Akses Anggota &amp; Administrator
             </div>
-            <h1 className="disp text-[clamp(44px,7vw,88px)]">
-              Portal
-              <span className="block text-brand">magang.</span>
+            <h1
+              id="login-dialog-title"
+              className="editorial-heading mt-2 text-3xl md:text-5xl"
+            >
+              Masuk ke Dashboard Laporan Magang
             </h1>
-            <p className="mt-4 max-w-[54ch] text-[17px] text-zinc-300">
-              Setiap anggota magang dapat masuk untuk mengelola, menambah, dan mengubah
-              isi dari kegiatan magang harian serta featured project mereka.
+            <p className="mt-4 max-w-[54ch] text-sm leading-relaxed text-[var(--text-secondary)] md:text-base">
+              Gunakan akun masing-masing siswa atau akun administrator untuk mengisi jurnal
+              kegiatan harian 5 komponen, melengkapi biodata instansi dan pembimbing, mengunggah
+              foto atau tautan video dokumentasi, serta memperbarui profil siswa.
             </p>
 
-            {/* Quick Demo Login selector */}
-            <div className="mt-8">
-              <div className="mb-3 font-mono text-xs uppercase tracking-[0.05em] text-muted">
-                ⚡ Pilih Cepat Akun (Demo Login):
+            {/* Pilih cepat akun */}
+            <div className="mt-7">
+              <div className="mb-2.5 font-mono text-xs font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                Pilih Cepat Akun (Isi Otomatis Form):
               </div>
               <div className="flex flex-wrap gap-2">
                 {members.map((m) => (
@@ -75,110 +104,105 @@ export default function LoginPage({ members = [], onSuccess, onCancel }) {
                     key={m.id}
                     type="button"
                     onClick={() => handleQuickSelect(m.id, 'magang2026')}
-                    className="inline-flex items-center gap-2 border border-line bg-panel px-3 py-2 text-left font-mono text-xs transition-colors hover:border-brand hover:bg-[#1a1c23]"
-                    style={{ borderLeftColor: m.aura, borderLeftWidth: 3 }}
+                    className="filter-tab text-xs"
                   >
-                    <span className="font-semibold text-white">{m.name}</span>
-                    <span className="text-[11px] text-muted">({m.role})</span>
+                    <span className="font-semibold text-[var(--text-primary)]">{m.name}</span>
+                    <span className="text-[var(--text-muted)]">({m.role})</span>
                   </button>
                 ))}
                 <button
                   type="button"
                   onClick={() => handleQuickSelect('admin', 'pkl2026')}
-                  className="inline-flex items-center gap-2 border border-brand/60 bg-brand/10 px-3 py-2 text-left font-mono text-xs text-brand transition-colors hover:bg-brand/20"
+                  className="filter-tab border-[#8f181b] text-xs font-semibold text-[var(--brand-red)]"
                 >
-                  <span className="font-semibold">Super Admin</span>
-                  <span className="text-[11px] text-zinc-400">(Semua Anggota)</span>
+                  Administrator (Semua Data)
                 </button>
               </div>
             </div>
 
-            {/* Credentials Info Badges */}
-            <div className="mt-7 flex flex-wrap gap-3 font-mono text-[11px] uppercase tracking-[0.04em] text-muted">
-              <span className="border border-line bg-panel px-2.5 py-1.5">
-                Pass default anggota // <strong className="text-zinc-200">magang2026</strong>
+            <div className="mt-6 flex flex-wrap gap-2 font-mono text-xs text-[var(--text-muted)]">
+              <span className="subtle-panel px-3 py-1.5">
+                Password default anggota: <strong className="text-[var(--text-primary)]">magang2026</strong>
               </span>
-              <span className="border border-line bg-panel px-2.5 py-1.5">
-                Pass admin // <strong className="text-zinc-200">pkl2026</strong>
-              </span>
-              <span className="border border-line bg-panel px-2.5 py-1.5">
-                Data // <strong className="text-zinc-200">Supabase</strong>
+              <span className="subtle-panel px-3 py-1.5">
+                Password admin: <strong className="text-[var(--text-primary)]">pkl2026</strong>
               </span>
             </div>
           </div>
 
-          {/* Right Column: Login Form */}
           <div className="lg:col-span-5">
-            <form className="panel border-t-4 border-t-brand" onSubmit={submit}>
-              <div className="mb-5 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="disp text-[30px] text-white">Login akun</h2>
-                  <p className="font-mono text-xs text-muted">
-                    Masuk ke dashboard kegiatan magang
-                  </p>
-                </div>
-                <span className="dot" aria-hidden="true" />
-              </div>
+            <form
+              className="surface-card card-ceremonial-top p-6 md:p-7"
+              onSubmit={submit}
+            >
+              <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
+                Login Akun
+              </h2>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Masukkan nama anggota (mis. ahmad, abimanyu) atau admin.
+              </p>
 
-              <label className="field">
-                Username / Nama Anggota
+              <label htmlFor="login-username" className="field-label mt-5">
+                <span>Username / Nama Anggota</span>
                 <input
-                  className="input"
+                  id="login-username"
+                  className="field-input"
                   autoComplete="username"
                   autoCapitalize="none"
                   autoFocus
                   required
-                  placeholder="contoh: ahmad, abimanyu, atau admin"
+                  placeholder="contoh: ahmad atau admin"
                   value={username}
-                  onChange={(event) => {
-                    setUsername(event.target.value)
+                  onChange={(e) => {
+                    setUsername(e.target.value)
                     setError('')
                   }}
                 />
               </label>
 
-              <label className="field mt-3.5">
-                Password
-                <span className="relative block">
+              <label htmlFor="login-password" className="field-label mt-4">
+                <span>Password</span>
+                <div className="relative">
                   <input
-                    className="input pr-16"
+                    id="login-password"
+                    className="field-input pr-24"
                     type={showPass ? 'text' : 'password'}
                     autoComplete="current-password"
                     required
                     placeholder="Masukkan password"
                     value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value)
+                    onChange={(e) => {
+                      setPassword(e.target.value)
                       setError('')
                     }}
                   />
                   <button
-                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-muted transition-colors hover:text-brand"
                     type="button"
-                    onClick={() => setShowPass((value) => !value)}
-                    aria-label={showPass ? 'Sembunyikan password' : 'Lihat password'}
+                    onClick={() => setShowPass((v) => !v)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--brand-navy)] hover:bg-[var(--bg-subtle)]"
+                    aria-label={showPass ? 'Sembunyikan password' : 'Tampilkan password'}
                   >
-                    {showPass ? 'Sembunyikan' : 'Lihat'}
+                    {showPass ? 'Tutup' : 'Lihat'}
                   </button>
-                </span>
+                </div>
               </label>
 
-              <div className="mt-3 min-h-4 font-mono text-xs text-alert" role="alert">
-                {error}
-              </div>
+              {error ? (
+                <div
+                  role="alert"
+                  className="mt-4 rounded border border-[var(--brand-crimson)]/40 bg-[var(--brand-crimson-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--brand-crimson)]"
+                >
+                  {error}
+                </div>
+              ) : null}
 
-              <button className="btn btn-y mt-2 w-full" type="submit">
-                Masuk ke Dashboard Kegiatan →
+              <button type="submit" className="btn-primary mt-5 w-full">
+                Masuk ke Dashboard
               </button>
-
-              <p className="mt-4 font-mono text-[11px] leading-relaxed text-muted">
-                Anggota magang dapat mengedit profil, mengganti password, serta menambah
-                dan memperbarui seluruh kegiatan magang di dalam dashboard.
-              </p>
             </form>
           </div>
         </div>
       </div>
-    </section>
+    </div>
   )
 }

@@ -1,128 +1,124 @@
-# Perkumpulan Manusia Pinter
+# Website Laporan Kegiatan Magang Industri (Ditjen Kuathan Kemhan RI)
 
-Landing page bertema arena/competition show untuk laporan Praktik Kerja Lapangan
-lima anggota. Versi React dari `legacy/index.html` (file HTML statis lama tetap
-disimpan apa adanya sebagai referensi).
+Website laporan kegiatan Praktik Kerja Lapangan (PKL) siswa Kelas XI Rekayasa Perangkat Lunak (RPL) **SMK Negeri 20 Jakarta** di **Direktorat Jenderal Kekuatan Pertahanan (Ditjen Kuathan) Kementerian Pertahanan Republik Indonesia** untuk periode **1 Oktober sampai 30 November 2026**.
 
-## Stack
+## Identitas Tim Siswa
 
-- **Vite 8** + **React 19**
-- **Tailwind CSS 4** (via `@tailwindcss/vite`, tema di `src/index.css`)
-- **Motion** (Framer Motion) untuk animasi masuk, carousel karakter, dan accordion
-- **React Router 7** untuk URL per anggota, login page, dan dashboard
-- **Database**: **Supabase (PostgreSQL + Realtime)** sebagai penyimpanan utama untuk anggota, jurnal, dan project
+- **Sekolah:** SMK Negeri 20 Jakarta (Jl. Melati No. 24, Cilandak Barat, Jakarta Selatan)
+- **Kelas / Jurusan:** XI Rekayasa Perangkat Lunak (RPL)
+- **Instansi Penempatan:** Direktorat Jenderal Kekuatan Pertahanan (Ditjen Kuathan) Kementerian Pertahanan RI, Jl. Tanah Abang Timur No. 7, Jakarta Pusat 10110
+- **Anggota Kelompok (5 Siswa):**
+  1. **Ahmad** (Pengembangan Web / Web Developer)
+  2. **Abimanyu** (Jaringan LAN / Network Admin)
+  3. **Rafly** (E-Arsip & Database / Database Engineer)
+  4. **Fero** (Dashboard & Monitoring / Dashboard Analyst)
+  5. **Alfi** (Desain & Laporan / UI/UX & Dokumentasi)
 
-## Menjalankan
+## Kelengkapan 4 Menu Utama
+
+1. **Menu 1: Biodata Instansi / Perusahaan (`#perusahaan`)**
+   - Menampilkan profil resmi Ditjen Kuathan Kemhan RI: nama instansi, monogram/slot logo, alamat Jl. Tanah Abang Timur No. 7, bidang usaha dan mandat, sejarah singkat, tugas pokok dan 5 fungsi utama, visi dan misi, struktur organisasi Eselon I dan II (Setditjen, Dit SDM, Dit Mat, Dit Fasjas, Dit Kes), kontak resmi, serta biodata pembimbing industri yang dapat disunting di Dashboard.
+2. **Menu 2: Daily Activity / Jurnal Kegiatan (`#kegiatan`)**
+   - Memuat 24 entri kronologis (melebihi syarat minimal 20 entri) selama 1 Oktober sampai 30 November 2026 dengan **5 komponen wajib** pada setiap entri: **Tanggal, Hari, Aktivitas, Deskripsi, dan Hasil**.
+   - Dilengkapi pencarian kata kunci, filter bulan (Oktober / November / Semua), filter per anggota, pilihan tampilan **Timeline Interaktif**, **Tabel 5 Kolom**, dan **Kalender Kegiatan**, modal rincian aktivitas, serta grafik statistik berbasis data nyata.
+3. **Menu 3: Dokumentasi (`#dokumentasi`)**
+   - Memuat galeri **10 slot foto** berketerangan (caption) lengkap mencakup seluruh kategori (*Lingkungan Kerja, Aktivitas Pekerjaan, Briefing / Diskusi, Proses Pengerjaan Proyek, Hasil Kerja, Tim & Pembimbing*) dengan **Image Lightbox** bernavigasi keyboard.
+   - Memuat **1 dokumentasi video** yang mendukung pemutaran file video langsung (MP4/WebM) maupun embed YouTube.
+4. **Menu 4: Tentang Kami / Profil Siswa (`#tentang`)**
+   - Menampilkan portofolio lengkap masing-masing dari 5 siswa: foto profil, nama lengkap, NIS, kelas, jurusan RPL, nama sekolah, tempat magang, bidang kompetensi yang dikuasai, software/tools yang digunakan, pengalaman magang, proyek hasil kerja, serta tautan media sosial profesional.
+
+## Fitur Interaktif & Poin Bonus
+
+- **8 Fitur Interaktif JavaScript:**
+  1. Mobile Navigation (menu hamburger responsif pada layar smartphone dan tablet)
+  2. Search Daily Activity (pencarian kata kunci real-time)
+  3. Filter Bulan (Oktober 2026, November 2026, Semua)
+  4. Image Lightbox (modal perbesar foto dengan navigasi tombol dan keyboard `ArrowLeft`/`ArrowRight`/`Escape`)
+  5. Back to Top (tombol kembali cepat ke atas halaman)
+  6. Dark / Light Mode (pengubah tema terang dan gelap yang tersimpan otomatis)
+  7. Interactive Timeline (akordeon linimasa + modal rincian aktivitas)
+  8. Active Navigation / Scroll Spy (penanda otomatis menu yang sedang dilihat)
+- **Poin Bonus:**
+  - Cetak / Export laporan ke PDF (`@media print` bersih di mode terang maupun gelap)
+  - QR Code SVG murni offline menuju tautan website
+  - Grafik statistik distribusi bulanan, progres hari kerja, dan kategori kegiatan
+  - Kalender kegiatan Oktober dan November 2026
+  - Modal detail aktivitas
+  - Dashboard pengelolaan mandiri (CRUD Jurnal 5 komponen, Biodata Instansi, Upload Foto/Video, Profil Siswa, Backup/Import JSON) dengan dukungan **Supabase Realtime** sekaligus **Mode Cadangan Lokal (Offline Ready)**.
+
+## Teknologi yang Dipakai
+
+- **HTML5 Semantik** (`header`, `nav`, `main`, `section`, `article`, `figure`, `figcaption`, `footer`)
+- **CSS3 & Tailwind CSS 4** (tema terang/gelap berbasis CSS variables, tipografi *Newsreader*, *Plus Jakarta Sans*, *IBM Plex Mono*, dan tata letak cetak PDF)
+- **JavaScript (ES2022+) + React 19 + Vite 8**
+- **Motion** (animasi transisi ringan yang menghormati `prefers-reduced-motion`)
+- **React Router 7** (navigasi URL per anggota `/squad/:memberId`, `/login`, `/dashboard`)
+- **Supabase PostgreSQL + LocalStorage Fallback** (tetap berjalan penuh secara lokal tanpa internet maupun tersinkronisasi online)
+
+## Cara Menjalankan Website
+
+### 1. Menjalankan Secara Lokal
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build    # output ke dist/
-npm run preview  # cek hasil build
+npm run dev
 ```
 
-## Setup Database Supabase (Multi-User & Real-time)
+Buka alamat yang muncul di terminal (biasanya `http://localhost:5173`). Website langsung berfungsi penuh secara lokal menggunakan penyimpanan browser tanpa perlu konfigurasi tambahan.
 
-Aplikasi ini sudah siap terhubung ke **Supabase** agar seluruh perubahan kegiatan magang tersimpan online di PostgreSQL dan ter-update secara real-time antar perangkat.
+### 2. Build Produksi & Pratinjau
 
-### Langkah Setup Supabase:
-
-1. Buat project baru secara gratis di [supabase.com](https://supabase.com).
-2. Di dashboard Supabase, buka menu **SQL Editor** &rarr; **New Query**.
-3. Buka file [supabase/schema.sql](file:///home/ahmad/Dokumen/CODE/magang_++/supabase/schema.sql) di project ini, salin seluruh kodenya, tempel ke SQL Editor Supabase, lalu klik **Run**.
-   - Skrip ini otomatis membuat tabel `members`, `journals`, `projects`, mengatur RLS policy, mengaktifkan Realtime, serta mengisi akun anggota awal. Jurnal dan project sengaja dibiarkan kosong agar bisa diinput sendiri.
-4. Buat file `.env.local` di folder project ini (bisa salin dari `.env.example`):
-   ```bash
-   cp .env.example .env.local
-   ```
-5. Isi konfigurasi Supabase di `.env` atau `.env.local` (didapat dari Supabase &rarr; **Project Settings** &rarr; **API Keys**):
-   ```env
-   VITE_SUPABASE_URL=https://xxxxxxxxxxxx.supabase.co
-   VITE_SUPABASE_ANON_KEY=sb_publishable_xxxxxxxxxxxx
-   ```
-   > **Penting:** Gunakan **Publishable Key** (`sb_publishable_...`) atau Legacy **Anon Key** (`eyJ...`). Jangan memakai **Secret Key** (`sb_secret_...`) karena Supabase memblokir penggunaan secret key dari browser (`401 Forbidden`).
-6. Jalankan `npm run dev`. Aplikasi akan langsung memuat dan menyimpan seluruh data ke Supabase dengan status `Supabase: Terhubung (Realtime)`.
-
-## Routing & Akses
-
-| URL | Isi |
-| --- | --- |
-| `/` | dialihkan ke `/squad/<anggota-pertama>` |
-| `/login` | halaman login anggota magang & admin |
-| `/dashboard` | dashboard kegiatan magang (otomatis ke akun yang sedang login) |
-| `/squad/ahmad` | halaman arena anggota (id: `ahmad`, `abimanyu`, `rafly`, `fero`, `alfi`) |
-| `/squad/ahmad/dashboard` | dashboard kegiatan anggota Ahmad |
-| `/squad/ahmad/admin` | alias dashboard admin/anggota |
-
-## Autentikasi & Akun Login
-
-Setiap anggota magang dapat login melalui tombol **Login Anggota** di navigasi bar, tombol di Hero, atau URL `/login`.
-
-### Kredensial Login:
-- **Akun Anggota Magang**:
-  - **Username**: ID atau nama anggota (contoh: `ahmad`, `abimanyu`, `rafly`, `fero`, `alfi`)
-  - **Password default**: `magang2026` (atau `pkl2026`, atau ID anggota)
-  - Di halaman login juga disediakan tombol **⚡ Pilih Cepat Akun (Demo Login)** untuk masuk instan dengan satu klik.
-  - Anggota dapat mengganti password mereka sendiri di tab **Profil & Akun**.
-- **Akun Super Admin**:
-  - **Username**: `admin`
-  - **Password**: `pkl2026` (dapat dikustomisasi via `.env.local` / `VITE_ADMIN_USER` & `VITE_ADMIN_PASS`)
-
-## Dashboard Kegiatan Magang
-
-Setelah login, anggota masuk ke **Dashboard Kegiatan Magang** untuk mengelola data mereka secara mandiri:
-
-1. **Jurnal Kegiatan Harian**:
-   - **Catat Cepat**: cukup tanggal, kategori (chip), dan satu kalimat kegiatan. Judul dibuat otomatis dari deskripsi bila dikosongkan; foto/status masuk bagian *Detail opsional*.
-   - **Simpan & lanjut**: menyimpan entri lalu langsung menyiapkan tanggal kosong berikutnya. Tombol **Salin kegiatan terakhir** membantu mengisi hari yang mirip.
-   - **Draft autosave**: ketikan yang belum disimpan tetap tersimpan di browser dan dipulihkan saat form dibuka lagi.
-   - **Progres hari kerja** (1 Oktober – 30 November 2026, Senin–Jumat): jumlah hari terisi, hari kosong, progress bar, dan tombol lompat ke tanggal kosong.
-   - **Isi Seminggu**: mode borongan untuk mengisi hingga 5 hari kerja kosong sekaligus (Enter pindah baris).
-   - Mengganti / edit isi kegiatan yang sudah ada.
-   - Hapus kegiatan (dengan konfirmasi aman).
-   - Filter kegiatan per periode bulan (Bulan 1 = Oktober, Bulan 2 = November) dan status (Selesai, Berjalan, Revisi), serta pencarian teks.
-2. **Featured Project & Output Magang**:
-   - Tambah project magang baru (judul, metric pencapaian, mockup visual, deskripsi, tech stack).
-   - Mengganti / edit isi project.
-   - Hapus project.
-3. **Profil & Keamanan Akun**:
-   - Ubah nama, peran/role, divisi, bio, postur karakter, dan warna aura spotlight.
-   - Perbarui password login anggota.
-4. **Fitur Tambahan Super Admin**:
-   - Switcher untuk mengelola kegiatan semua anggota.
-   - Tambah contestant/anggota magang baru ke arena.
-   - Backup/Import seluruh data sebagai JSON atau kosongkan semua jurnal &amp; project (akun anggota tetap tersimpan).
-   - Tombol manual sync ke database Supabase.
-
-> Periode magang diatur di `src/lib/pkl.js` melalui `PKL_START` dan `PKL_END`. Hari kerja dihitung Senin–Jumat, jadi jumlah harinya menyesuaikan rentang tanggal tersebut.
-
-## Struktur
-
+```bash
+npm run build
+npm run preview
 ```
+
+Hasil build siap dipublikasikan ke Vercel, Netlify, atau GitHub Pages berada di folder `dist/`.
+
+### 3. Sinkronisasi Database Online Supabase (Opsional)
+
+1. Buat proyek baru di [supabase.com](https://supabase.com).
+2. Buka **SQL Editor** lalu jalankan seluruh isi skrip [supabase/schema.sql](supabase/schema.sql).
+3. Salin `.env.example` menjadi `.env.local` dan isi `VITE_SUPABASE_URL` serta `VITE_SUPABASE_ANON_KEY` (gunakan Publishable/Anon Key, bukan Secret Key).
+4. Jalankan ulang `npm run dev`.
+
+## Akun Login Dashboard
+
+Klik tombol **Kelola Data / Login Anggota** di navigasi atas atau kunjungi `/login`:
+
+- **Anggota:** username `ahmad`, `abimanyu`, `rafly`, `fero`, atau `alfi` dengan password default `magang2026`.
+- **Administrator:** username `admin` dengan password default `pkl2026` (bisa mengelola seluruh anggota, biodata instansi, dan dokumentasi).
+
+## Struktur Proyek
+
+```text
 src/
-  main.jsx              entry React + BrowserRouter
-  App.jsx               halaman squad: routing, auth session, view coordinator
-  index.css             Tailwind theme + komponen (.btn, .chip, .tl, stage)
-  data/seed.js          akun 5 anggota; jurnal & project mulai kosong
+  main.jsx                       Entry React dan definisi rute
+  App.jsx                        Koordinator tema, scroll spy, rute, dan bagian utama
+  index.css                      Token warna Light/Dark, tipografi editorial, dan @media print
+  data/seed.js                   Data awal Ditjen Kuathan, 5 siswa, 24 draf jurnal, 10 foto + 1 video
   lib/
-    supabase.js         koneksi Supabase client, realtime, dan data mappers
-    auth.js             autentikasi anggota magang & admin, session management
-    useData.js          load/save dan realtime subscription Supabase
-    pkl.js              periode magang (1 Okt–30 Nov), tanggal kosong, tanggal berikutnya
-    utils.js            format tanggal, warna status, judul otomatis, helper
+    useData.js                   Manajemen state lokal-first + sinkronisasi Supabase Realtime
+    supabase.js                  Klien Supabase dan mapper kompatibel skema lama/baru
+    auth.js                      Autentikasi anggota dan administrator
+    pkl.js                       Perhitungan hari kerja 1 Oktober sampai 30 November 2026
+    utils.js                     Format tanggal/hari Indonesia, parser YouTube, helper
+    qrcode.js                    Generator QR Code SVG murni offline (ISO/IEC 18004)
   components/
-    Nav.jsx             navigasi sticky + status login & shortcut dashboard
-    Hero.jsx            hero briefing + statistik + tombol login anggota
-    Stage.jsx           panggung carousel karakter
-    Avatar.jsx          avatar SVG prosedural (5 gaya rambut, 3 postur)
-    Logbook.jsx         timeline jurnal + project + banner akses dashboard
-    LoginPage.jsx       halaman login anggota magang & admin + demo quick select
-    Dashboard.jsx       dashboard mandiri untuk menambah & mengganti kegiatan magang
-    Mockup.jsx          mockup SVG project (web/LAN/arsip/dashboard)
-    Photo.jsx           ilustrasi dokumentasi jurnal
-    Admin.jsx           wrapper backwards-compatibility untuk Dashboard
-    AdminLogin.jsx      wrapper backwards-compatibility untuk LoginPage
-    Tri.jsx             logo segitiga
+    Nav.jsx                      Navigasi 4 menu, Scroll Spy, Dark/Light toggle, Mobile Drawer
+    Hero.jsx                     Sampul editorial laporan dan lembar identitas dokumen
+    CompanyProfile.jsx           Menu 1: Biodata Instansi Ditjen Kuathan Kemhan RI
+    DailyActivity.jsx            Menu 2: Jurnal 5 komponen (Timeline, Tabel, Kalender)
+    ActivityCharts.jsx           Grafik statistik bulanan, progres, dan kategori
+    ActivityModal.jsx            Modal rincian 5 komponen aktivitas
+    DocumentationGallery.jsx     Menu 3: Video dokumentasi, galeri 10 foto, dan Image Lightbox
+    StudentProfiles.jsx          Menu 4: Profil 5 peserta didik dan daftar proyek
+    Footer.jsx                   Kolofon dokumen dan kartu QR Code website
+    QrCodeCard.jsx               Komponen SVG QR Code + tombol salin tautan
+    BackToTop.jsx                Tombol cepat kembali ke atas halaman
+    LoginPage.jsx                Halaman login anggota dan admin
+    Dashboard.jsx                Dashboard CRUD Jurnal, Instansi, Dokumentasi, Profil, Backup JSON
+    Icons.jsx                    Ikon SVG antarmuka fungsional
 supabase/
-  schema.sql            skema PostgreSQL Supabase, RLS policies, dan initial seed
+  schema.sql                     Skema PostgreSQL Supabase lengkap dan idempoten
 ```

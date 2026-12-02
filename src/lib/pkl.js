@@ -1,4 +1,4 @@
-// Periode magang: 1 Oktober – 30 November 2026, dihitung per hari kerja (Senin–Jumat).
+// Periode magang: 1 Oktober sampai 30 November 2026, dihitung per hari kerja (Senin sampai Jumat).
 export const PKL_START = '2026-10-01'
 export const PKL_END = '2026-11-30'
 
@@ -28,7 +28,7 @@ export const PKL_DATES = buildPklDates()
 export const PKL_TOTAL_DAYS = PKL_DATES.length
 
 const shortDate = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' })
-export const PKL_RANGE_LABEL = `${shortDate.format(parseDate(PKL_START))} – ${shortDate.format(
+export const PKL_RANGE_LABEL = `${shortDate.format(parseDate(PKL_START))} - ${shortDate.format(
   parseDate(PKL_END),
 )} ${parseDate(PKL_END).getFullYear()}`
 

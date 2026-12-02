@@ -1,157 +1,484 @@
-import { motion, useReducedMotion } from 'motion/react'
-import { Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useReducedMotion } from 'motion/react'
+import { PKL_TOTAL_DAYS } from '../lib/pkl'
+import { HERO_TEAM_PHOTOS, SCHOOL_INFO } from '../data/seed'
+import { gsap } from '../lib/smoothScroll'
 import { pad } from '../lib/utils'
+import { PrinterIcon } from './Icons'
 
-export default function Hero({ data, active, onGo, session, onOpenLogin, onOpenDashboard }) {
+function AnimatedCount({ value, suffix = '' }) {
+  const numRef = useRef(null)
+  const prevRef = useRef(0)
+
+  useEffect(() => {
+    const node = numRef.current
+    if (!node) return undefined
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    if (reduced) {
+      node.textContent = `${value}${suffix}`
+      prevRef.current = value
+      return undefined
+    }
+
+    const counter = { val: prevRef.current }
+    const tween = gsap.to(counter, {
+      val: value,
+      duration: 0.9,
+      delay: prevRef.current === 0 ? 0.25 : 0,
+      ease: 'power2.out',
+      onUpdate: () => {
+        node.textContent = `${Math.round(counter.val)}${suffix}`
+      },
+      onComplete: () => {
+        prevRef.current = value
+      },
+    })
+    return () => tween.kill()
+  }, [value, suffix])
+
+  return (
+    <span ref={numRef}>
+      {value}
+      {suffix}
+    </span>
+  )
+}
+
+export default function Hero({
+  data,
+  syncStatus,
+  session,
+  onNavigateSection,
+  onSelectMember,
+  onOpenLogin,
+  onOpenDashboard,
+  onPrint,
+}) {
+  const sectionRef = useRef(null)
+  const bgLayerRef = useRef(null)
+  const copyColRef = useRef(null)
+  const cardColRef = useRef(null)
   const reduce = useReducedMotion()
-  const stats = [
-    [data.members.length, 'Total anggota'],
-    [data.journals.length, 'Jurnal tercatat'],
-    [data.projects.length, 'Featured project'],
-    ['2 BLN', 'Periode PKL'],
-  ]
 
-  const fade = (delay = 0) =>
-    reduce
-      ? { initial: false }
-      : {
-          initial: { y: 20, opacity: 0 },
-          animate: { y: 0, opacity: 1 },
-          transition: { duration: 0.5, delay, ease: [0.33, 1, 0.68, 1] },
+  const { company, members, journals } = data
+
+  const customHeroUrl = String(company.heroPhotoUrl || '').trim()
+  const slides = customHeroUrl
+    ? [{ src: customHeroUrl, label: `Foto latar ${company.shortName}` }]
+    : HERO_TEAM_PHOTOS
+
+  const [activeSlide, setActiveSlide] = useState(0)
+  const [paused, setPaused] = useState(false)
+
+  useEffect(() => {
+    setActiveSlide(0)
+  }, [customHeroUrl])
+
+  useEffect(() => {
+    if (reduce || paused || slides.length <= 1) return undefined
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % slides.length)
+    }, 6000)
+    return () => window.clearInterval(timer)
+  }, [paused, reduce, slides.length])
+
+  // Koreografi masuk GSAP + Multi-Layer Parallax ScrollTrigger
+  useLayoutEffect(() => {
+    const section = sectionRef.current
+    if (!section) return undefined
+
+    const mm = gsap.matchMedia()
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const ctx = gsap.context(() => {
+        // 1. Koreografi masuk bertahap (Editorial Hero Timeline)
+        const tl = gsap.timeline({ defaults: { ease: 'power3.out' } })
+        tl.from('[data-gsap="hero-topbar"]', {
+          y: -12,
+          opacity: 0,
+          duration: 0.45,
+          clearProps: 'transform,opacity',
+        })
+          .from(
+            '[data-gsap="hero-item"]',
+            {
+              y: 26,
+              opacity: 0,
+              duration: 0.65,
+              stagger: 0.075,
+              clearProps: 'transform,opacity',
+            },
+            '-=0.25',
+          )
+          .from(
+            '[data-gsap="hero-card"]',
+            {
+              y: 32,
+              opacity: 0,
+              duration: 0.7,
+              clearProps: 'transform,opacity',
+            },
+            '-=0.52',
+          )
+          .from(
+            '[data-gsap="hero-controls"]',
+            {
+              y: 14,
+              opacity: 0,
+              duration: 0.45,
+              clearProps: 'transform,opacity',
+            },
+            '-=0.35',
+          )
+
+        // 2. Parallax layer 1: Background foto landscape bergerak lebih lambat dari scroll
+        if (bgLayerRef.current) {
+          gsap.fromTo(
+            bgLayerRef.current,
+            { yPercent: -6, scale: 1.14 },
+            {
+              yPercent: 10,
+              scale: 1.14,
+              ease: 'none',
+              scrollTrigger: {
+                trigger: section,
+                start: 'top top',
+                end: 'bottom top',
+                scrub: true,
+              },
+            },
+          )
         }
+
+        // 3. Parallax layer 2 & 3 (desktop): pemisahan kedalaman kolom kiri & kartu kanan
+        const desktopMm = gsap.matchMedia()
+        desktopMm.add('(min-width: 1024px)', () => {
+          if (copyColRef.current) {
+            gsap.fromTo(
+              copyColRef.current,
+              { y: 0 },
+              {
+                y: -26,
+                ease: 'none',
+                scrollTrigger: {
+                  trigger: section,
+                  start: 'top top',
+                  end: 'bottom top',
+                  scrub: 0.6,
+                },
+              },
+            )
+          }
+          if (cardColRef.current) {
+            gsap.fromTo(
+              cardColRef.current,
+              { y: 0 },
+              {
+                y: 22,
+                ease: 'none',
+                scrollTrigger: {
+                  trigger: section,
+                  start: 'top top',
+                  end: 'bottom top',
+                  scrub: 0.6,
+                },
+              },
+            )
+          }
+        })
+      }, section)
+
+      return () => ctx.revert()
+    })
+
+    return () => mm.revert()
+  }, [])
+
+  const currentSlide = slides[activeSlide] || slides[0]
+
+  const statusText =
+    syncStatus === 'connected'
+      ? 'Tersinkronisasi (Supabase Realtime)'
+      : syncStatus === 'loading' || syncStatus === 'syncing'
+        ? 'Memuat sinkronisasi data...'
+        : 'Mode Lokal Browser (Siap Offline)'
 
   return (
     <section
-      id="home"
-      className="hero relative flex min-h-[calc(100vh-4rem)] items-center border-b-4 border-crimson py-12"
+      id="beranda"
+      ref={sectionRef}
+      className="relative overflow-hidden border-b border-[var(--border-rule)] bg-[var(--bg-canvas)] pt-[7.5rem] pb-12 md:pt-[8.5rem] md:pb-16 lg:pt-[9.5rem] lg:pb-20"
     >
-      <div className="hero-lines pointer-events-none absolute inset-0" aria-hidden="true" />
-      <div className="relative mx-auto grid w-full max-w-[1280px] gap-8 px-5 lg:grid-cols-12">
-        <div className="lg:col-span-7">
-          <motion.div {...fade(0)}>
-            <div className="mb-[22px] inline-block border border-brand/40 bg-brand/10 px-3 py-1.5 font-mono text-xs uppercase tracking-[0.04em] text-brand">
-              Season 2026 // Laporan Praktik Kerja Lapangan
+      {/* Background Foto Landscape Tim Magang (4 foto asli) + Parallax Layer */}
+      <div className="no-print pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+        <div
+          ref={bgLayerRef}
+          data-parallax="hero-bg"
+          className="absolute inset-0 will-change-transform"
+        >
+          {slides.map((slide, idx) => (
+            <img
+              key={slide.src}
+              src={slide.src}
+              alt=""
+              width="1280"
+              height="720"
+              fetchPriority={idx === 0 ? 'high' : 'auto'}
+              decoding="async"
+              className={`absolute inset-0 h-full w-full object-cover object-center ${
+                reduce ? '' : 'transition-opacity duration-700 ease-out'
+              } ${idx === activeSlide ? 'opacity-100' : 'opacity-0'}`}
+            />
+          ))}
+        </div>
+        <div className="hero-photo-scrim absolute inset-0" />
+        <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[var(--bg-canvas)]/55 via-[var(--bg-canvas)]/20 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[var(--bg-canvas)] to-transparent" />
+      </div>
+
+      <div className="editorial-container relative z-10">
+        {/* Garis kepala editorial atas */}
+        <div
+          data-gsap="hero-topbar"
+          className="mb-8 flex flex-wrap items-center justify-between gap-2 border-y border-[var(--border-strong)]/70 bg-transparent py-2.5 font-mono text-xs text-[var(--text-primary)]"
+        >
+          <span>LAPORAN KEGIATAN MAGANG INDUSTRI · {SCHOOL_INFO.grade.toUpperCase()}</span>
+          <span className="font-semibold text-[var(--brand-gold-text)]">
+            PERIODE 1 OKTOBER - 30 NOVEMBER 2026
+          </span>
+        </div>
+
+        <div className="grid items-start gap-10 lg:grid-cols-12 lg:gap-12">
+          {/* Kolom kiri: Judul utama editorial dan ringkasan laporan */}
+          <div ref={copyColRef} data-parallax="hero-copy" className="lg:col-span-7 will-change-transform">
+            <p
+              data-gsap="hero-item"
+              className="mb-3 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--brand-red)]"
+            >
+              {SCHOOL_INFO.name} · {SCHOOL_INFO.major}
+            </p>
+
+            <h1
+              data-gsap="hero-item"
+              className="editorial-heading text-[clamp(2.2rem,4.6vw,3.65rem)]"
+            >
+              Dokumentasi Magang Industri di {company.shortName}
+            </h1>
+
+            <p
+              data-gsap="hero-item"
+              className="mt-5 max-w-[60ch] text-base leading-relaxed text-[var(--text-primary)] md:text-[17px]"
+            >
+              Arsip kegiatan Praktik Kerja Lapangan (PKL) selama dua bulan oleh lima peserta
+              didik kelas XI RPL di {company.name}, {company.parentInstitution}. Website ini
+              merangkum profil instansi penempatan, jurnal kegiatan harian terverifikasi,
+              ketentuan dokumentasi terbatas instansi, serta portofolio kompetensi seluruh anggota tim.
+            </p>
+
+            {/* Aksi spesifik kontekstual (R-15) */}
+            <div data-gsap="hero-item" className="no-print mt-7 flex flex-wrap gap-3">
+              <a
+                href="#kegiatan"
+                onClick={(e) => {
+                  e.preventDefault()
+                  onNavigateSection('#kegiatan')
+                }}
+                className="btn-primary"
+              >
+                Buka Daily Activity
+              </a>
+              <a
+                href="#perusahaan"
+                onClick={(e) => {
+                  e.preventDefault()
+                  onNavigateSection('#perusahaan')
+                }}
+                className="btn-outline"
+              >
+                Baca Biodata Instansi
+              </a>
+              <button type="button" onClick={onPrint} className="btn-outline">
+                <PrinterIcon size={16} />
+                <span>Cetak / Export PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={session ? () => onOpenDashboard('journals') : onOpenLogin}
+                className="btn-accent"
+              >
+                {session ? 'Buka Dashboard' : 'Login Anggota'}
+              </button>
             </div>
-          </motion.div>
 
-          <h1 className="disp text-[clamp(44px,7vw,90px)]">
-            {[
-              ['Satu arena web,', ''],
-              ['Lima contestant', 'text-brand'],
-              ['Logbook & project berbeda!', 'text-alert'],
-            ].map(([line, tone], i) => (
-              <motion.span
-                key={line}
-                className={`block ${tone}`}
-                initial={reduce ? false : { y: 80, skewY: 5, opacity: 0 }}
-                animate={{ y: 0, skewY: 0, opacity: 1 }}
-                transition={{
-                  duration: 0.8,
-                  delay: 0.1 + i * 0.12,
-                  ease: [0.16, 1, 0.3, 1],
-                }}
-              >
-                {line}
-              </motion.span>
-            ))}
-          </h1>
+            {/* Baris cepat menuju profil 5 anggota */}
+            <div
+              data-gsap="hero-item"
+              className="mt-9 border-t border-[var(--border-strong)]/80 pt-5"
+            >
+              <div className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+                Tim Peserta Magang ({members.length} Siswa)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {members.map((m) => (
+                  <a
+                    key={m.id}
+                    href="#tentang"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      onSelectMember(m.id)
+                      onNavigateSection('#tentang')
+                    }}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded border border-[var(--border-rule)] bg-[var(--bg-surface)]/95 px-3 py-1.5 text-sm transition-colors hover:border-[var(--brand-red)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    <span className="font-semibold text-[var(--text-primary)]">{m.name}</span>
+                    <span className="text-xs text-[var(--text-muted)]">· {m.division}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
 
-          <motion.p
-            {...fade(0.5)}
-            className="my-6 mb-7 max-w-[62ch] text-[17px] text-zinc-300"
+          {/* Kolom kanan: Lembar Kendali Dokumen Resmi */}
+          <div
+            ref={cardColRef}
+            data-parallax="hero-card"
+            className="lg:col-span-5 will-change-transform"
           >
-            Lima anggota, lima divisi kerja. Satu orang membangun website layanan,
-            satu menata jaringan LAN, satu mendigitalkan arsip, satu merancang
-            dashboard monitoring, dan satu menyusun antarmuka serta dokumentasi.
-            Pilih karakter untuk membuka jurnal harian dan hasil kerjanya.
-          </motion.p>
-
-          <motion.div {...fade(0.6)} className="mb-8 flex flex-wrap gap-3">
-            <button
-              className="btn btn-y btn-lg"
-              onClick={() => onGo('#stage')}
+            <aside
+              data-gsap="hero-card"
+              className="surface-card card-ceremonial-top bg-[var(--bg-surface)]/95 p-6"
+              aria-label="Ringkasan identitas laporan"
             >
-              Pilih karakter squad // mulai presentasi
-            </button>
-            <button className="btn btn-g btn-lg" onClick={() => onGo('#logbook')}>
-              Langsung lihat jurnal
-            </button>
-            <button
-              className="btn btn-r btn-lg"
-              onClick={session ? onOpenDashboard : onOpenLogin}
-            >
-              {session ? 'Buka Dashboard Saya' : 'Login Anggota Magang'}
-            </button>
-          </motion.div>
+            <div className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border-rule)] pb-3">
+              <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                Lembar Identitas Laporan
+              </h2>
+              <span className="font-mono text-[11px] font-semibold text-[var(--brand-gold-text)]">
+                TA 2026
+              </span>
+            </div>
 
-          <div className="grid grid-cols-2 gap-3 min-[700px]:grid-cols-4">
-            {stats.map(([value, label], i) => (
-              <motion.div
-                key={label}
-                className="border border-line border-t-[3px] border-t-crimson bg-panel/90 px-4 py-3.5"
-                initial={reduce ? false : { scale: 0.85, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{
-                  duration: 0.45,
-                  delay: 0.65 + i * 0.08,
-                  ease: [0.34, 1.56, 0.64, 1],
-                }}
-              >
-                <b className="disp block text-[44px] leading-none text-white">
-                  {value}
-                </b>
-                <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-muted">
-                  {label}
-                </span>
-              </motion.div>
-            ))}
+            <dl className="divide-y divide-[var(--border-rule)] text-sm">
+              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                <dt className="font-mono text-xs text-[var(--text-muted)]">Instansi</dt>
+                <dd className="font-medium text-[var(--text-primary)]">{company.shortName}</dd>
+              </div>
+              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                <dt className="font-mono text-xs text-[var(--text-muted)]">Alamat</dt>
+                <dd className="text-[var(--text-secondary)]">{company.address}</dd>
+              </div>
+              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                <dt className="font-mono text-xs text-[var(--text-muted)]">Sekolah</dt>
+                <dd className="text-[var(--text-secondary)]">
+                  {SCHOOL_INFO.name} ({SCHOOL_INFO.grade})
+                </dd>
+              </div>
+              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                <dt className="font-mono text-xs text-[var(--text-muted)]">Periode</dt>
+                <dd className="text-[var(--text-secondary)]">
+                  1 Oktober - 30 November 2026 ({PKL_TOTAL_DAYS} hari kerja)
+                </dd>
+              </div>
+              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                <dt className="font-mono text-xs text-[var(--text-muted)]">Penyimpanan</dt>
+                <dd className="font-mono text-xs text-[var(--brand-forest)]">{statusText}</dd>
+              </div>
+            </dl>
+
+            {/* Rekap angka nyata berbasis data aplikasi */}
+            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--border-rule)] pt-5">
+              <div className="subtle-panel px-3.5 py-3">
+                <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
+                  <AnimatedCount value={journals.length} />
+                </div>
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Entri Daily Activity
+                </div>
+              </div>
+              <div className="subtle-panel px-3.5 py-3">
+                <div className="font-serif text-2xl font-bold text-[var(--brand-red)]">
+                  Restricted
+                </div>
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Dokumentasi Area Gedung
+                </div>
+              </div>
+              <div className="subtle-panel px-3.5 py-3">
+                <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
+                  <AnimatedCount value={members.length} />
+                </div>
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Siswa Peserta PKL
+                </div>
+              </div>
+              <div className="subtle-panel px-3.5 py-3">
+                <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
+                  <AnimatedCount value={PKL_TOTAL_DAYS} />
+                </div>
+                <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Hari Kerja Okt-Nov
+                </div>
+              </div>
+            </div>
+            </aside>
           </div>
         </div>
 
-        <motion.div
-          className="lg:col-span-5"
-          initial={reduce ? false : { x: 60, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          transition={{ duration: 0.8, delay: 0.3, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <div className="border border-line bg-panel/90 p-5">
-            <h2 className="disp mb-1 flex items-center gap-2.5 text-[26px]">
-              <span className="dot" aria-hidden="true" />
-              Active roster
-            </h2>
-            <p className="mb-3.5 font-mono text-xs text-muted">
-              Klik anggota untuk membuka panggung karakternya.
-            </p>
+        {/* Kontrol Pemilih Foto Background Landscape + Tombol Jeda (R-39) */}
+        {slides.length > 1 ? (
+          <div
+            data-gsap="hero-controls"
+            className="no-print mt-8 flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--border-rule)] bg-[var(--bg-surface)]/92 px-4 py-2.5 text-xs"
+            aria-label="Kontrol foto latar belakang Hero"
+          >
+            <div className="flex min-w-0 items-center gap-2 font-mono text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--brand-gold-text)]">
+                Foto {pad(activeSlide + 1)}/{pad(slides.length)}
+              </span>
+              <span className="truncate">{currentSlide.label}</span>
+            </div>
 
-            {data.members.map((m, i) => {
-              const count = data.journals.filter((j) => j.memberId === m.id).length
-              return (
-                <Link
-                  key={m.id}
-                  to={`/squad/${encodeURIComponent(m.id)}`}
-                  onClick={() => onGo('#stage')}
-                  className="mt-2 grid w-full grid-cols-[auto_1fr_auto] items-center gap-3.5 border border-line border-l-4 bg-sub p-3 text-left transition-[background,transform] duration-150 hover:translate-x-1 hover:bg-[#15151a]"
-                  style={{ borderLeftColor: m.aura }}
-                  aria-current={i === active}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1" role="group" aria-label="Pilih foto latar">
+                {slides.map((slide, idx) => {
+                  const isActive = idx === activeSlide
+                  return (
+                    <button
+                      key={slide.src}
+                      type="button"
+                      onClick={() => setActiveSlide(idx)}
+                      aria-label={`Tampilkan foto latar ${idx + 1}: ${slide.label}`}
+                      aria-pressed={isActive}
+                      className={`min-h-[36px] min-w-[36px] rounded border px-2 font-mono text-xs font-semibold transition-colors ${
+                        isActive
+                          ? 'border-[#8f181b] bg-[#8f181b] text-white'
+                          : 'border-[var(--border-rule)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-red)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {pad(idx + 1)}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {!reduce ? (
+                <button
+                  type="button"
+                  onClick={() => setPaused((v) => !v)}
+                  aria-pressed={paused}
+                  aria-label={
+                    paused ? 'Putar pergantian foto latar otomatis' : 'Jeda pergantian foto latar'
+                  }
+                  className="btn-ghost-sm min-h-[36px] px-2.5 font-mono text-xs"
                 >
-                  <span className="font-mono text-[13px] text-muted">{pad(i + 1)}</span>
-                  <span>
-                    <span className="disp flex flex-wrap items-center gap-2 text-[22px]">
-                      {m.name}
-                      <span className="bd font-mono text-[10px] font-normal not-italic tracking-[0.04em]">
-                        {m.build} BUILD
-                      </span>
-                    </span>
-                    <span className="block text-[13px] text-muted">{m.division}</span>
-                  </span>
-                  <span className="whitespace-nowrap text-right font-mono text-xs text-brand">
-                    {count} jurnal
-                  </span>
-                </Link>
-              )
-            })}
+                  {paused ? 'Putar' : 'Jeda'}
+                </button>
+              ) : null}
+            </div>
           </div>
-        </motion.div>
+        ) : null}
       </div>
     </section>
   )

@@ -6,6 +6,18 @@ const supabaseUrl = String(env.VITE_SUPABASE_URL || '').trim()
 const supabaseKey = String(
   env.VITE_SUPABASE_ANON_KEY || env.VITE_SUPABASE_PUBLISHABLE_KEY || '',
 ).trim()
+const extendedTablesFlag = String(env.VITE_SUPABASE_EXTENDED_TABLES || '')
+  .trim()
+  .toLowerCase()
+const extendedTablesEnabled = extendedTablesFlag === 'true' || extendedTablesFlag === '1'
+const missingOptionalTables = new Set()
+
+export const isExtendedTablesEnabled = () => extendedTablesEnabled
+
+const sanitizeNis = (value) => {
+  const text = String(value || '').trim()
+  return text === '[ISI NIS]' ? '' : text
+}
 
 export function getSupabaseConfigError() {
   if (!supabaseUrl || !supabaseKey) {
@@ -17,15 +29,15 @@ export function getSupabaseConfigError() {
     supabaseKey.includes('your-anon-key') ||
     supabaseKey.includes('your-publishable-key')
   ) {
-    return 'Konfigurasi .env masih menggunakan nilai placeholder. Isi dengan URL dan Publishable/Anon Key project Supabase asli.'
+    return 'Konfigurasi .env masih menggunakan nilai placeholder.'
   }
 
   if (!/^https?:\/\//i.test(supabaseUrl)) {
-    return 'VITE_SUPABASE_URL tidak valid. URL harus diawali https:// (contoh: https://xxxx.supabase.co).'
+    return 'VITE_SUPABASE_URL tidak valid. URL harus diawali https://.'
   }
 
   if (supabaseKey.startsWith('sb_secret_')) {
-    return 'VITE_SUPABASE_ANON_KEY memakai Secret Key (sb_secret_...), yang diblokir Supabase di browser (401 Forbidden). Ganti dengan Publishable Key (sb_publishable_...) atau Legacy Anon Key (eyJ...) dari Supabase Dashboard > Project Settings > API Keys.'
+    return 'VITE_SUPABASE_ANON_KEY memakai Secret Key (sb_secret_...), ganti dengan Publishable Key atau Legacy Anon Key.'
   }
 
   return null
@@ -46,7 +58,7 @@ export function formatSupabaseError(error) {
   const code = typeof error === 'object' ? error.code : ''
 
   if (/secret api key in browser/i.test(message)) {
-    return 'Supabase menolak Secret Key (sb_secret_...) di browser. Ganti VITE_SUPABASE_ANON_KEY dengan Publishable Key (sb_publishable_...) atau Legacy Anon Key (eyJ...).'
+    return 'Supabase menolak Secret Key di browser. Gunakan Publishable Key atau Anon Key.'
   }
 
   if (
@@ -54,23 +66,56 @@ export function formatSupabaseError(error) {
     code === 'PGRST205' ||
     /could not find the table|relation .* does not exist/i.test(message)
   ) {
-    return 'Tabel database belum ditemukan di Supabase. Jalankan skrip supabase/schema.sql di Supabase Dashboard > SQL Editor terlebih dahulu.'
+    return 'Tabel database belum lengkap di Supabase. Jalankan ulang supabase/schema.sql di SQL Editor.'
+  }
+
+  if (code === '42703' || /column .* does not exist|could not find the .* column/i.test(message)) {
+    return 'Kolom skema baru belum ada di Supabase. Data tetap tersimpan lokal; jalankan supabase/schema.sql untuk sinkronisasi penuh.'
   }
 
   if (code === '42501' || /row-level security/i.test(message)) {
-    return 'Akses ditolak oleh Row Level Security (RLS) Supabase. Pastikan policy di supabase/schema.sql sudah dijalankan.'
+    return 'Akses ditolak oleh Row Level Security (RLS) Supabase.'
   }
 
   if (/failed to fetch|networkerror|load failed/i.test(message)) {
-    return 'Gagal terhubung ke server Supabase. Periksa koneksi internet dan VITE_SUPABASE_URL.'
+    return 'Tidak dapat terhubung ke server Supabase. Beralih ke penyimpanan lokal browser.'
   }
 
   return message || 'Terjadi kesalahan pada database Supabase.'
 }
 
-// Mappers antara model Javascript (camelCase) dan SQL Supabase (snake_case)
+function isMissingColumnOrTableError(error) {
+  if (!error) return false
+  const message = typeof error === 'string' ? error : error.message || ''
+  const code = typeof error === 'object' ? error.code : ''
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    /column .* does not exist|could not find the .* (column|table)|relation .* does not exist/i.test(
+      message,
+    )
+  )
+}
+
 export const mappers = {
   member: {
+    toDbLegacy: (m) => ({
+      id: m.id,
+      name: m.name,
+      role: m.role,
+      division: m.division,
+      build: m.build || 'LIGHT',
+      sx: Number(m.sx) || 1.0,
+      sy: Number(m.sy) || 1.0,
+      aura: m.aura || '#8f181b',
+      skin: m.skin || '#d9a07a',
+      hair: m.hair || 'buzz',
+      hair_color: m.hairColor || '#1a1410',
+      bio: m.bio || '',
+      password: m.password || 'magang2026',
+    }),
     toDb: (m) => ({
       id: m.id,
       name: m.name,
@@ -79,14 +124,25 @@ export const mappers = {
       build: m.build || 'LIGHT',
       sx: Number(m.sx) || 1.0,
       sy: Number(m.sy) || 1.0,
-      aura: m.aura || '#facc15',
+      aura: m.aura || '#8f181b',
       skin: m.skin || '#d9a07a',
       hair: m.hair || 'buzz',
       hair_color: m.hairColor || '#1a1410',
       bio: m.bio || '',
       password: m.password || 'magang2026',
+      full_name: m.fullName || '',
+      nis: m.nis || '',
+      student_class: m.studentClass || 'XI RPL',
+      major: m.major || 'Rekayasa Perangkat Lunak (RPL)',
+      school: m.school || 'SMK Negeri 20 Jakarta',
+      placement: m.placement || 'Ditjen Kuathan Kementerian Pertahanan RI',
+      photo_url: m.photoUrl || '',
+      competencies: Array.isArray(m.competencies) ? m.competencies : [],
+      tools: Array.isArray(m.tools) ? m.tools : [],
+      experience: m.experience || '',
+      social: m.social && typeof m.social === 'object' ? m.social : {},
     }),
-    profilePatchToDb: (patch) => {
+    profilePatchToDb: (patch, legacy = false) => {
       const dbPatch = {}
       if (patch.name !== undefined) dbPatch.name = patch.name
       if (patch.role !== undefined) dbPatch.role = patch.role
@@ -99,26 +155,59 @@ export const mappers = {
       if (patch.hair !== undefined) dbPatch.hair = patch.hair
       if (patch.hairColor !== undefined) dbPatch.hair_color = patch.hairColor
       if (patch.bio !== undefined) dbPatch.bio = patch.bio
+      if (!legacy) {
+        if (patch.fullName !== undefined) dbPatch.full_name = patch.fullName
+        if (patch.nis !== undefined) dbPatch.nis = patch.nis
+        if (patch.studentClass !== undefined) dbPatch.student_class = patch.studentClass
+        if (patch.major !== undefined) dbPatch.major = patch.major
+        if (patch.school !== undefined) dbPatch.school = patch.school
+        if (patch.placement !== undefined) dbPatch.placement = patch.placement
+        if (patch.photoUrl !== undefined) dbPatch.photo_url = patch.photoUrl
+        if (patch.competencies !== undefined) dbPatch.competencies = patch.competencies
+        if (patch.tools !== undefined) dbPatch.tools = patch.tools
+        if (patch.experience !== undefined) dbPatch.experience = patch.experience
+        if (patch.social !== undefined) dbPatch.social = patch.social
+      }
       return dbPatch
     },
-    fromDb: (row) => ({
+    fromDb: (row, fallback = {}) => ({
+      ...fallback,
       id: row.id,
       name: row.name,
       role: row.role,
       division: row.division,
-      build: row.build,
-      sx: Number(row.sx) || 1,
-      sy: Number(row.sy) || 1,
-      aura: row.aura,
-      skin: row.skin,
-      hair: row.hair,
-      hairColor: row.hair_color || '#1a1410',
-      bio: row.bio || '',
-      password: row.password || 'magang2026',
+      build: row.build || fallback.build || 'LIGHT',
+      sx: Number(row.sx) || fallback.sx || 1,
+      sy: Number(row.sy) || fallback.sy || 1,
+      aura: row.aura || fallback.aura || '#8f181b',
+      skin: row.skin || fallback.skin || '#d9a07a',
+      hair: row.hair || fallback.hair || 'crop',
+      hairColor: row.hair_color || fallback.hairColor || '#1a1410',
+      bio: row.bio || fallback.bio || '',
+      password: row.password || fallback.password || 'magang2026',
+      fullName: row.full_name || fallback.fullName || row.name,
+      nis: sanitizeNis(row.nis) || sanitizeNis(fallback.nis),
+      studentClass: row.student_class || fallback.studentClass || 'XI RPL',
+      major: row.major || fallback.major || 'Rekayasa Perangkat Lunak (RPL)',
+      school: row.school || fallback.school || 'SMK Negeri 20 Jakarta',
+      placement:
+        row.placement || fallback.placement || 'Ditjen Kuathan Kementerian Pertahanan RI',
+      photoUrl: row.photo_url || fallback.photoUrl || '',
+      competencies:
+        Array.isArray(row.competencies) && row.competencies.length
+          ? row.competencies
+          : fallback.competencies || [],
+      tools:
+        Array.isArray(row.tools) && row.tools.length ? row.tools : fallback.tools || [],
+      experience: row.experience || fallback.experience || '',
+      social:
+        row.social && typeof row.social === 'object' && Object.keys(row.social).length
+          ? row.social
+          : fallback.social || { github: '', linkedin: '', email: '' },
     }),
   },
   journal: {
-    toDb: (j) => ({
+    toDbLegacy: (j) => ({
       id: j.id,
       member_id: j.memberId,
       date: j.date,
@@ -129,16 +218,31 @@ export const mappers = {
       photo: j.photo || 'none',
       status: j.status || 'Selesai',
     }),
+    toDb: (j) => ({
+      id: j.id,
+      member_id: j.memberId,
+      date: j.date,
+      month: j.month ?? 0,
+      category: j.category,
+      title: j.title,
+      desc: j.desc,
+      result: j.result || '',
+      photo: j.photo || 'none',
+      status: j.status || 'Selesai',
+      is_draft: Boolean(j.isDraft),
+    }),
     fromDb: (row) => ({
       id: row.id,
       memberId: row.member_id,
       date: typeof row.date === 'string' ? row.date.slice(0, 10) : row.date,
       month: Number(row.month ?? 0),
-      category: row.category,
+      category: row.category || 'Pengembangan',
       title: row.title,
       desc: row.desc,
+      result: row.result || 'Tersimpan sebagai keluaran kegiatan harian.',
       photo: row.photo || 'none',
       status: row.status || 'Selesai',
+      isDraft: Boolean(row.is_draft),
     }),
   },
   project: {
@@ -170,57 +274,106 @@ function ensureClient() {
   return { client: supabase, error: null }
 }
 
-/**
- * Mengambil semua data dari Supabase.
- * Jika tabel members kosong dan seedMembers disediakan, akun awal otomatis dibuat di Supabase.
- */
-export async function fetchSupabaseData({ seedMembers } = {}) {
+let inFlightFetch = null
+
+export async function fetchSupabaseData({ seedData } = {}) {
   const { client, error: cfgError } = ensureClient()
   if (cfgError) return { data: null, error: cfgError }
 
-  try {
-    const [mRes, jRes, pRes] = await Promise.all([
-      client.from('members').select('*').order('created_at', { ascending: true }),
-      client
-        .from('journals')
-        .select('*')
-        .order('date', { ascending: true })
-        .order('created_at', { ascending: true }),
-      client.from('projects').select('*').order('created_at', { ascending: true }),
-    ])
+  if (inFlightFetch) return inFlightFetch
 
-    const queryError = mRes.error || jRes.error || pRes.error
-    if (queryError) {
-      return { data: null, error: formatSupabaseError(queryError) }
-    }
+  const run = async () => {
+    try {
+      const queryCompany =
+        extendedTablesEnabled && !missingOptionalTables.has('company_profile')
+      const queryDocs =
+        extendedTablesEnabled && !missingOptionalTables.has('documentations')
 
-    let memberRows = mRes.data || []
+      const [mRes, jRes, pRes, cRes, dRes] = await Promise.all([
+        client.from('members').select('*').order('created_at', { ascending: true }),
+        client
+          .from('journals')
+          .select('*')
+          .order('date', { ascending: true })
+          .order('created_at', { ascending: true }),
+        client.from('projects').select('*').order('created_at', { ascending: true }),
+        queryCompany
+          ? client.from('company_profile').select('payload').eq('id', 'ditjen-kuathan').maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
+        queryDocs
+          ? client.from('documentations').select('payload').eq('id', 'main').maybeSingle()
+          : Promise.resolve({ data: null, error: null }),
+      ])
 
-    if (!memberRows.length && Array.isArray(seedMembers) && seedMembers.length) {
-      const dbSeedMembers = seedMembers.map(mappers.member.toDb)
-      const seedRes = await client
-        .from('members')
-        .upsert(dbSeedMembers, { onConflict: 'id' })
-        .select('*')
-
-      if (seedRes.error) {
-        return { data: null, error: formatSupabaseError(seedRes.error) }
+      if (cRes.error && isMissingColumnOrTableError(cRes.error)) {
+        missingOptionalTables.add('company_profile')
+      }
+      if (dRes.error && isMissingColumnOrTableError(dRes.error)) {
+        missingOptionalTables.add('documentations')
       }
 
-      memberRows = seedRes.data?.length ? seedRes.data : dbSeedMembers
-    }
+      const coreError = mRes.error || jRes.error || pRes.error
+      if (coreError) {
+        return { data: null, error: formatSupabaseError(coreError) }
+      }
 
-    return {
-      data: {
-        members: memberRows.map(mappers.member.fromDb),
-        journals: (jRes.data || []).map(mappers.journal.fromDb),
-        projects: (pRes.data || []).map(mappers.project.fromDb),
-      },
-      error: null,
+      const seedMembersMap = new Map((seedData?.members || []).map((m) => [m.id, m]))
+      let memberRows = mRes.data || []
+
+      if (!memberRows.length && seedData?.members?.length) {
+        let seedRes = await client
+          .from('members')
+          .upsert(seedData.members.map(mappers.member.toDb), { onConflict: 'id' })
+          .select('*')
+
+        if (seedRes.error && isMissingColumnOrTableError(seedRes.error)) {
+          seedRes = await client
+            .from('members')
+            .upsert(seedData.members.map(mappers.member.toDbLegacy), { onConflict: 'id' })
+            .select('*')
+        }
+
+        if (!seedRes.error && seedRes.data?.length) {
+          memberRows = seedRes.data
+        }
+      }
+
+      const members = memberRows.map((row) =>
+        mappers.member.fromDb(row, seedMembersMap.get(row.id) || {}),
+      )
+      const journals = (jRes.data || []).map(mappers.journal.fromDb)
+      const projects = (pRes.data || []).map(mappers.project.fromDb)
+
+      const company =
+        !cRes.error && cRes.data?.payload && Object.keys(cRes.data.payload).length
+          ? { ...(seedData?.company || {}), ...cRes.data.payload }
+          : null
+
+      const documentations =
+        !dRes.error && dRes.data?.payload && Array.isArray(dRes.data.payload.photos)
+          ? dRes.data.payload
+          : null
+
+      const schemaWarning =
+        (cRes.error && isMissingColumnOrTableError(cRes.error)) ||
+        (dRes.error && isMissingColumnOrTableError(dRes.error))
+          ? 'Tabel company_profile / documentations belum dibuat di Supabase. Jalankan ulang supabase/schema.sql untuk sinkronisasi cloud penuh.'
+          : null
+
+      return {
+        data: { members, journals, projects, company, documentations },
+        schemaWarning,
+        error: null,
+      }
+    } catch (err) {
+      return { data: null, error: formatSupabaseError(err) }
     }
-  } catch (err) {
-    return { data: null, error: formatSupabaseError(err) }
   }
+
+  inFlightFetch = run().finally(() => {
+    inFlightFetch = null
+  })
+  return inFlightFetch
 }
 
 export async function upsertJournal(entry) {
@@ -228,7 +381,17 @@ export async function upsertJournal(entry) {
   if (cfgError) return { success: false, error: cfgError }
 
   try {
-    const { error } = await client.from('journals').upsert(mappers.journal.toDb(entry))
+    let { error } = await client.from('journals').upsert(mappers.journal.toDb(entry))
+    if (error && isMissingColumnOrTableError(error)) {
+      const legacyRes = await client.from('journals').upsert(mappers.journal.toDbLegacy(entry))
+      error = legacyRes.error
+      if (!error) {
+        return {
+          success: true,
+          warning: 'Kolom Hasil tersimpan lokal. Jalankan supabase/schema.sql untuk sinkron kolom result.',
+        }
+      }
+    }
     if (error) return { success: false, error: formatSupabaseError(error) }
     return { success: true }
   } catch (err) {
@@ -242,7 +405,13 @@ export async function upsertJournals(entries) {
   if (!entries.length) return { success: true }
 
   try {
-    const { error } = await client.from('journals').upsert(entries.map(mappers.journal.toDb))
+    let { error } = await client.from('journals').upsert(entries.map(mappers.journal.toDb))
+    if (error && isMissingColumnOrTableError(error)) {
+      const legacyRes = await client
+        .from('journals')
+        .upsert(entries.map(mappers.journal.toDbLegacy))
+      error = legacyRes.error
+    }
     if (error) return { success: false, error: formatSupabaseError(error) }
     return { success: true }
   } catch (err) {
@@ -294,8 +463,28 @@ export async function updateMemberProfile(id, patch) {
   if (cfgError) return { success: false, error: cfgError }
 
   try {
-    const dbPatch = mappers.member.profilePatchToDb(patch)
-    const { error } = await client.from('members').update(dbPatch).eq('id', id)
+    let { error } = await client
+      .from('members')
+      .update(mappers.member.profilePatchToDb(patch, false))
+      .eq('id', id)
+
+    if (error && isMissingColumnOrTableError(error)) {
+      const legacyPatch = mappers.member.profilePatchToDb(patch, true)
+      if (Object.keys(legacyPatch).length) {
+        const legacyRes = await client.from('members').update(legacyPatch).eq('id', id)
+        error = legacyRes.error
+      } else {
+        error = null
+      }
+      if (!error) {
+        return {
+          success: true,
+          warning:
+            'Profil lengkap tersimpan lokal. Jalankan supabase/schema.sql untuk sinkron kolom profil baru.',
+        }
+      }
+    }
+
     if (error) return { success: false, error: formatSupabaseError(error) }
     return { success: true }
   } catch (err) {
@@ -321,7 +510,11 @@ export async function insertMember(member) {
   if (cfgError) return { success: false, error: cfgError }
 
   try {
-    const { error } = await client.from('members').insert(mappers.member.toDb(member))
+    let { error } = await client.from('members').insert(mappers.member.toDb(member))
+    if (error && isMissingColumnOrTableError(error)) {
+      const legacyRes = await client.from('members').insert(mappers.member.toDbLegacy(member))
+      error = legacyRes.error
+    }
     if (error) return { success: false, error: formatSupabaseError(error) }
     return { success: true }
   } catch (err) {
@@ -335,6 +528,62 @@ export async function deleteMemberById(id) {
 
   try {
     const { error } = await client.from('members').delete().eq('id', id)
+    if (error) return { success: false, error: formatSupabaseError(error) }
+    return { success: true }
+  } catch (err) {
+    return { success: false, error: formatSupabaseError(err) }
+  }
+}
+
+export async function upsertCompanyProfile(company) {
+  const { client, error: cfgError } = ensureClient()
+  if (cfgError) return { success: false, error: cfgError }
+  if (!extendedTablesEnabled || missingOptionalTables.has('company_profile')) {
+    return { success: true, mode: 'local' }
+  }
+
+  try {
+    const { error } = await client.from('company_profile').upsert({
+      id: 'ditjen-kuathan',
+      payload: company,
+      updated_at: new Date().toISOString(),
+    })
+    if (error && isMissingColumnOrTableError(error)) {
+      missingOptionalTables.add('company_profile')
+      return {
+        success: true,
+        warning:
+          'Biodata instansi tersimpan di browser lokal. Jalankan supabase/schema.sql agar ikut tersimpan di Supabase.',
+      }
+    }
+    if (error) return { success: false, error: formatSupabaseError(error) }
+    return { success: true }
+  } catch (err) {
+    return { success: false, error: formatSupabaseError(err) }
+  }
+}
+
+export async function upsertDocumentations(documentations) {
+  const { client, error: cfgError } = ensureClient()
+  if (cfgError) return { success: false, error: cfgError }
+  if (!extendedTablesEnabled || missingOptionalTables.has('documentations')) {
+    return { success: true, mode: 'local' }
+  }
+
+  try {
+    const { error } = await client.from('documentations').upsert({
+      id: 'main',
+      payload: documentations,
+      updated_at: new Date().toISOString(),
+    })
+    if (error && isMissingColumnOrTableError(error)) {
+      missingOptionalTables.add('documentations')
+      return {
+        success: true,
+        warning:
+          'Galeri dokumentasi tersimpan di browser lokal. Jalankan supabase/schema.sql agar ikut tersimpan di Supabase.',
+      }
+    }
     if (error) return { success: false, error: formatSupabaseError(error) }
     return { success: true }
   } catch (err) {
@@ -359,84 +608,39 @@ export async function clearJournalsAndProjects() {
   }
 }
 
-/**
- * Menyinkronkan seluruh dataset (restore/import) ke Supabase dengan urutan FK aman:
- * 1) Upsert members dulu, 2) Upsert journals & projects, 3) Hapus record lama yang tidak ada di snapshot.
- */
 export async function syncAllToSupabase(data) {
   const { client, error: cfgError } = ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
-    const dbMembers = (data.members || []).map(mappers.member.toDb)
-    const dbJournals = (data.journals || []).map(mappers.journal.toDb)
-    const dbProjects = (data.projects || []).map(mappers.project.toDb)
-
-    const [existingMembersRes, existingJournalsRes, existingProjectsRes] = await Promise.all([
-      client.from('members').select('id'),
-      client.from('journals').select('id'),
-      client.from('projects').select('id'),
-    ])
-
-    const existingErr =
-      existingMembersRes.error || existingJournalsRes.error || existingProjectsRes.error
-    if (existingErr) {
-      return { success: false, error: formatSupabaseError(existingErr) }
+    let mRes = await client.from('members').upsert((data.members || []).map(mappers.member.toDb))
+    if (mRes.error && isMissingColumnOrTableError(mRes.error)) {
+      mRes = await client
+        .from('members')
+        .upsert((data.members || []).map(mappers.member.toDbLegacy))
     }
+    if (mRes.error) return { success: false, error: formatSupabaseError(mRes.error) }
 
-    // 1. Upsert members terlebih dahulu untuk memenuhi foreign key member_id
-    if (dbMembers.length) {
-      const mRes = await client.from('members').upsert(dbMembers)
-      if (mRes.error) return { success: false, error: formatSupabaseError(mRes.error) }
-    }
-
-    // 2. Upsert journals dan projects secara paralel
-    const [jRes, pRes] = await Promise.all([
-      dbJournals.length
-        ? client.from('journals').upsert(dbJournals)
-        : Promise.resolve({ error: null }),
-      dbProjects.length
-        ? client.from('projects').upsert(dbProjects)
-        : Promise.resolve({ error: null }),
-    ])
-
-    if (jRes.error || pRes.error) {
-      return { success: false, error: formatSupabaseError(jRes.error || pRes.error) }
-    }
-
-    // 3. Bersihkan baris yang tidak ada di snapshot impor
-    const nextMemberIds = new Set(dbMembers.map((m) => m.id))
-    const nextJournalIds = new Set(dbJournals.map((j) => j.id))
-    const nextProjectIds = new Set(dbProjects.map((p) => p.id))
-
-    const removedJournalIds = (existingJournalsRes.data || [])
-      .map((row) => row.id)
-      .filter((id) => !nextJournalIds.has(id))
-    const removedProjectIds = (existingProjectsRes.data || [])
-      .map((row) => row.id)
-      .filter((id) => !nextProjectIds.has(id))
-    const removedMemberIds = (existingMembersRes.data || [])
-      .map((row) => row.id)
-      .filter((id) => !nextMemberIds.has(id))
-
-    const [delJRes, delPRes] = await Promise.all([
-      removedJournalIds.length
-        ? client.from('journals').delete().in('id', removedJournalIds)
-        : Promise.resolve({ error: null }),
-      removedProjectIds.length
-        ? client.from('projects').delete().in('id', removedProjectIds)
-        : Promise.resolve({ error: null }),
-    ])
-
-    if (delJRes.error || delPRes.error) {
-      return { success: false, error: formatSupabaseError(delJRes.error || delPRes.error) }
-    }
-
-    if (removedMemberIds.length) {
-      const delMRes = await client.from('members').delete().in('id', removedMemberIds)
-      if (delMRes.error) {
-        return { success: false, error: formatSupabaseError(delMRes.error) }
+    if (data.journals?.length) {
+      let jRes = await client.from('journals').upsert(data.journals.map(mappers.journal.toDb))
+      if (jRes.error && isMissingColumnOrTableError(jRes.error)) {
+        jRes = await client
+          .from('journals')
+          .upsert(data.journals.map(mappers.journal.toDbLegacy))
       }
+      if (jRes.error) return { success: false, error: formatSupabaseError(jRes.error) }
+    }
+
+    if (data.projects?.length) {
+      const pRes = await client.from('projects').upsert(data.projects.map(mappers.project.toDb))
+      if (pRes.error) return { success: false, error: formatSupabaseError(pRes.error) }
+    }
+
+    if (data.company) {
+      await upsertCompanyProfile(data.company)
+    }
+    if (data.documentations) {
+      await upsertDocumentations(data.documentations)
     }
 
     return { success: true }

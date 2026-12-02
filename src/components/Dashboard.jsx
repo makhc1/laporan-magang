@@ -1,37 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BUILD, monthOf } from '../data/seed'
+import { DOC_CATEGORIES, monthOf } from '../data/seed'
 import {
   defaultJournalDate,
-  missingPklDates,
   nextEmptyPklDate,
   pklDayNumber,
   PKL_RANGE_LABEL,
   PKL_TOTAL_DAYS,
 } from '../lib/pkl'
-import { autoTitle, byDate, fmtDate, fmtShort, pad, STATUS_COLORS } from '../lib/utils'
-import Tri from './Tri'
-import Mockup from './Mockup'
-import Photo from './Photo'
-
-const HAIR = ['curly', 'spike', 'side', 'crop', 'beard', 'buzz', 'cap']
-const SKIN = ['#d9a07a', '#c68b64', '#e3b48f', '#b9805b', '#e0ac86']
-
-const JOURNAL_DEFAULTS = {
-  date: '2026-10-01',
-  category: 'Pengembangan',
-  title: '',
-  desc: '',
-  photo: 'none',
-  status: 'Selesai',
-}
-
-const PROJECT_DEFAULTS = {
-  title: '',
-  metric: '',
-  mock: 'web',
-  desc: '',
-  tags: '',
-}
+import {
+  autoTitle,
+  byDate,
+  fmtDateOnly,
+  fmtDay,
+  isDirectVideoUrl,
+  pad,
+  parseYouTubeEmbedUrl,
+} from '../lib/utils'
+import { CloseIcon } from './Icons'
 
 const CATEGORIES = [
   'Orientasi',
@@ -45,1023 +30,32 @@ const CATEGORIES = [
   'Konfigurasi',
 ]
 
-const blankJournal = (date, category) => ({
-  date: date || JOURNAL_DEFAULTS.date,
-  category: category || 'Pengembangan',
-  title: '',
-  desc: '',
-  photo: 'none',
-  status: 'Selesai',
-})
-
-const readDraft = (key) => {
-  try {
-    const raw = key ? sessionStorage.getItem(key) : null
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-function JournalForm({
-  editing,
-  onSubmit,
-  onCancel,
-  initialDate,
-  jumpToken,
-  filledDates = [],
-  lastJournal,
-  draftKey,
-}) {
-  const initialForm = () => {
-    if (editing) {
-      return {
-        date: editing.date,
-        category: editing.category,
-        title: editing.title,
-        desc: editing.desc,
-        photo: editing.photo || 'none',
-        status: editing.status,
-      }
-    }
-
-    const base = blankJournal(initialDate, lastJournal?.category)
-    const draft = readDraft(draftKey)
-    return draft ? { ...base, ...draft } : base
-  }
-
-  const [form, setForm] = useState(initialForm)
-  const [showDetails, setShowDetails] = useState(Boolean(editing))
-  const [showCustomCat, setShowCustomCat] = useState(() => !CATEGORIES.includes(form.category))
-  const [saving, setSaving] = useState(false)
-  const descRef = useRef(null)
-  const customCatRef = useRef(null)
-
-  useEffect(() => {
-    if (!editing) return
-    setForm({
-      date: editing.date,
-      category: editing.category,
-      title: editing.title,
-      desc: editing.desc,
-      photo: editing.photo || 'none',
-      status: editing.status,
-    })
-    setShowDetails(true)
-    setShowCustomCat(!CATEGORIES.includes(editing.category))
-  }, [editing])
-
-  // Lompat ke tanggal tertentu dari panel progres.
-  useEffect(() => {
-    if (!jumpToken) return
-    setForm((current) => ({ ...current, date: initialDate }))
-  }, [jumpToken]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Draft sementara selama tab terbuka agar ketikan tidak hilang saat refresh.
-  useEffect(() => {
-    if (editing || !draftKey) return
-    try {
-      if (!form.desc.trim() && !form.title.trim()) {
-        sessionStorage.removeItem(draftKey)
-        return
-      }
-      sessionStorage.setItem(draftKey, JSON.stringify(form))
-    } catch {
-      /* sessionStorage tidak tersedia */
-    }
-  }, [form, editing, draftKey])
-
-  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }))
-
-  const resetAfterSave = (mode) => {
-    try {
-      if (draftKey) sessionStorage.removeItem(draftKey)
-    } catch {
-      /* ignore */
-    }
-
-    const nextDate =
-      mode === 'next'
-        ? nextEmptyPklDate(form.date, [...filledDates, form.date])
-        : form.date
-
-    setForm(blankJournal(nextDate, form.category))
-    setShowDetails(false)
-    setShowCustomCat(!CATEGORIES.includes(form.category))
-  }
-
-  const submit = (mode) => async (event) => {
-    event.preventDefault()
-    if (saving) return
-
-    const desc = form.desc.trim()
-
-    if (!desc) {
-      descRef.current?.focus()
+function compressImageFile(file, maxWidth = 960, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type.startsWith('image/')) {
+      reject(new Error('Pilih file gambar (JPG, PNG, atau WebP).'))
       return
     }
-
-    setSaving(true)
-    const ok = await onSubmit(
-      {
-        ...form,
-        category: form.category.trim() || 'Pengembangan',
-        title: form.title.trim() || autoTitle(desc),
-        desc,
-      },
-      mode,
-    )
-    setSaving(false)
-
-    if (ok !== false && !editing) resetAfterSave(mode)
-  }
-
-  const copyLast = () => {
-    if (!lastJournal) return
-    setForm((current) => ({
-      ...current,
-      category: lastJournal.category || current.category,
-      title: lastJournal.title || '',
-      desc: lastJournal.desc || '',
-      photo: lastJournal.photo || 'none',
-      status: 'Selesai',
-    }))
-    setShowCustomCat(!CATEGORIES.includes(lastJournal.category || 'Pengembangan'))
-  }
-
-  const dayNumber = pklDayNumber(form.date)
-
-  return (
-    <form
-      id="journal-form"
-      className={`panel transition-all ${
-        editing ? 'border-2 border-brand bg-[#1c1b12]' : 'border-t-4 border-t-brand'
-      }`}
-      onSubmit={submit('stay')}
-    >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div>
-          <h3 className="disp flex items-center gap-2 text-[22px] text-white">
-            <span
-              className={`h-2.5 w-2.5 ${editing ? 'bg-brand' : 'bg-crimson'}`}
-              aria-hidden="true"
-            />
-            {editing ? 'Ganti / Edit Isi Kegiatan' : 'Catat Cepat Kegiatan Harian'}
-          </h3>
-          <p className="font-mono text-xs text-muted">
-            {editing
-              ? `Mengubah detail kegiatan: "${editing.title}"`
-              : 'Cukup tanggal, kategori, dan satu kalimat kegiatan. Detail lain opsional.'}
-          </p>
-        </div>
-        {editing ? (
-          <button className="btn btn-g text-xs" type="button" onClick={onCancel}>
-            Batal Ubah
-          </button>
-        ) : null}
-      </div>
-
-      <div className="grid gap-3.5 min-[760px]:grid-cols-2">
-        <label className="field">
-          Tanggal Kegiatan
-          <input className="input" type="date" required value={form.date} onChange={set('date')} />
-          <span
-            className={`font-mono text-[11px] normal-case tracking-normal ${
-              dayNumber ? 'text-brand' : 'text-muted'
-            }`}
-          >
-            {dayNumber
-              ? `Hari kerja ke-${dayNumber} dari ${PKL_TOTAL_DAYS}`
-              : `Bukan hari kerja magang (Senin–Jumat, ${PKL_RANGE_LABEL})`}
-          </span>
-        </label>
-
-        <div className="field">
-          Aksi Cepat
-          <div className="flex min-h-[43px] flex-wrap items-center gap-2">
-            {!editing && lastJournal ? (
-              <button className="btn btn-g text-xs" type="button" onClick={copyLast}>
-                Salin kegiatan terakhir
-              </button>
-            ) : null}
-            <span className="font-mono text-[11px] normal-case tracking-normal text-muted">
-              {editing
-                ? 'Simpan perubahan setelah selesai mengedit.'
-                : 'Tersimpan langsung ke database Supabase.'}
-            </span>
-          </div>
-        </div>
-
-        <div className="field min-[760px]:col-span-2">
-          Kategori Kegiatan
-          <div className="flex flex-wrap gap-1.5">
-            {CATEGORIES.map((category) => (
-              <button
-                key={category}
-                type="button"
-                className={`chip px-2.5 py-1 text-xs ${
-                  form.category === category ? 'chip-on' : ''
-                }`}
-                onClick={() => {
-                  setForm((current) => ({ ...current, category }))
-                  setShowCustomCat(false)
-                }}
-                aria-pressed={form.category === category}
-              >
-                {category}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={`chip px-2.5 py-1 text-xs ${
-                showCustomCat || !CATEGORIES.includes(form.category) ? 'chip-on' : ''
-              }`}
-              onClick={() => {
-                setShowCustomCat(true)
-                window.setTimeout(() => customCatRef.current?.focus(), 0)
-              }}
-              aria-pressed={showCustomCat}
-            >
-              Lainnya
-            </button>
-          </div>
-          {showCustomCat ? (
-            <input
-              ref={customCatRef}
-              className="input mt-1.5"
-              placeholder="contoh: Instalasi, Desain, Presentasi"
-              value={CATEGORIES.includes(form.category) ? '' : form.category}
-              onChange={set('category')}
-            />
-          ) : null}
-        </div>
-
-        <label className="field min-[760px]:col-span-2">
-          Hari Ini Ngapain?
-          <textarea
-            ref={descRef}
-            className="input min-h-[96px] resize-y"
-            required
-            placeholder="contoh: Bikin form login pakai React Hook Form, validasi email/password, testing 5 kasus."
-            value={form.desc}
-            onChange={set('desc')}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                event.preventDefault()
-                event.currentTarget.form?.requestSubmit()
-              }
-            }}
-          />
-          <span className="font-mono text-[11px] normal-case tracking-normal text-muted">
-            Satu kalimat: aksi + alat + hasil. Judul dibuat otomatis kalau dikosongkan.
-          </span>
-        </label>
-      </div>
-
-      <button
-        type="button"
-        className="mt-3 font-mono text-xs text-muted transition-colors hover:text-brand"
-        onClick={() => setShowDetails((value) => !value)}
-        aria-expanded={showDetails}
-      >
-        {showDetails ? '▾ Sembunyikan detail' : '▸ Detail opsional (judul, foto, status)'}
-      </button>
-
-      {showDetails ? (
-        <div className="mt-3 grid gap-3.5 border-t border-line pt-3.5 min-[760px]:grid-cols-2">
-          <label className="field min-[760px]:col-span-2">
-            Judul Kegiatan (opsional)
-            <input
-              className="input"
-              placeholder="Kosongkan untuk dibuat otomatis dari deskripsi"
-              value={form.title}
-              onChange={set('title')}
-            />
-          </label>
-          <label className="field">
-            Dokumentasi Visual / Foto
-            <select className="input" value={form.photo} onChange={set('photo')}>
-              <option value="none">Tanpa foto</option>
-              <option value="coding">Sesi pengembangan / coding</option>
-              <option value="server">Ruang server &amp; jaringan</option>
-              <option value="meeting">Rapat &amp; diskusi tim</option>
-              <option value="survey">Survei lapangan</option>
-            </select>
-          </label>
-          <label className="field">
-            Status Kegiatan
-            <select className="input" value={form.status} onChange={set('status')}>
-              <option>Selesai</option>
-              <option>Berjalan</option>
-              <option>Revisi</option>
-            </select>
-          </label>
-        </div>
-      ) : null}
-
-      <div className="mt-5 flex flex-wrap items-center gap-2.5">
-        <button className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50" type="submit" disabled={saving}>
-          {saving ? 'Menyimpan...' : editing ? 'Simpan Perubahan Kegiatan' : '+ Simpan'}
-        </button>
-        {!editing ? (
-          <button
-            className="btn btn-g disabled:cursor-not-allowed disabled:opacity-50"
-            type="button"
-            disabled={saving}
-            onClick={submit('next')}
-          >
-            {saving ? 'Menyimpan...' : 'Simpan & lanjut →'}
-          </button>
-        ) : null}
-        {editing ? (
-          <button className="btn btn-g" type="button" disabled={saving} onClick={onCancel}>
-            Batal
-          </button>
-        ) : null}
-      </div>
-    </form>
-  )
-}
-
-function WeekBatchForm({ dates, onSubmit, onCancel, lastCategory }) {
-  const [category, setCategory] = useState(() =>
-    CATEGORIES.includes(lastCategory) ? lastCategory : 'Pengembangan',
-  )
-  const [rows, setRows] = useState(() => dates.map((date) => ({ date, text: '' })))
-  const [saving, setSaving] = useState(false)
-
-  const filled = rows.filter((row) => row.text.trim()).length
-
-  const updateRow = (index, text) => {
-    setRows((current) => current.map((row, i) => (i === index ? { ...row, text } : row)))
-  }
-
-  const handleKeyDown = (event, index) => {
-    if (event.key !== 'Enter' || event.shiftKey) return
-    event.preventDefault()
-    const next = document.getElementById(`batch-row-${index + 1}`)
-    if (next) {
-      next.focus()
-    } else {
-      event.currentTarget.form?.requestSubmit()
-    }
-  }
-
-  return (
-    <form
-      className="panel border-t-4 border-t-brand"
-      onSubmit={async (event) => {
-        event.preventDefault()
-        if (saving) return
-        const entries = rows
-          .filter((row) => row.text.trim())
-          .map((row) => ({
-            date: row.date,
-            category,
-            title: autoTitle(row.text),
-            desc: row.text.trim(),
-            photo: 'none',
-            status: 'Selesai',
-          }))
-        if (!entries.length) return
-        setSaving(true)
-        await onSubmit(entries)
-        setSaving(false)
-      }}
-    >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div>
-          <h3 className="disp flex items-center gap-2 text-[22px] text-white">
-            <span className="h-2.5 w-2.5 bg-crimson" aria-hidden="true" />
-            Isi Seminggu Sekaligus
-          </h3>
-          <p className="font-mono text-xs text-muted">
-            Tanggal diambil dari hari kerja yang masih kosong. Kosongkan baris yang belum mau diisi.
-          </p>
-        </div>
-        <button className="btn btn-g text-xs" type="button" onClick={onCancel}>
-          Tutup
-        </button>
-      </div>
-
-      <label className="field max-w-[320px]">
-        Kategori untuk semua baris
-        <select className="input" value={category} onChange={(event) => setCategory(event.target.value)}>
-          {CATEGORIES.map((item) => (
-            <option key={item}>{item}</option>
-          ))}
-        </select>
-      </label>
-
-      <div className="mt-4 space-y-2">
-        {rows.map((row, index) => (
-          <div
-            key={row.date}
-            className="grid gap-2 border border-line bg-sub p-2.5 min-[700px]:grid-cols-[190px_1fr] min-[700px]:items-center"
-          >
-            <div className="font-mono text-xs">
-              <span className="text-brand">{fmtShort(row.date)}</span>
-              <span className="ml-2 text-muted">Hari {pklDayNumber(row.date)}</span>
-            </div>
-            <input
-              id={`batch-row-${index}`}
-              className="input py-2"
-              placeholder="Kegiatan hari itu (satu kalimat)..."
-              value={row.text}
-              onChange={(event) => updateRow(index, event.target.value)}
-              onKeyDown={(event) => handleKeyDown(event, index)}
-            />
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-5 flex flex-wrap items-center gap-2.5">
-        <button
-          className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50"
-          type="submit"
-          disabled={!filled || saving}
-        >
-          {saving ? 'Menyimpan...' : `+ Simpan ${filled} Kegiatan`}
-        </button>
-        <span className="font-mono text-[11px] text-muted">
-          Enter pindah ke baris berikutnya · Shift+Enter tetap di baris ini
-        </span>
-      </div>
-    </form>
-  )
-}
-
-function ProgressPanel({ progress, onJump }) {
-  return (
-    <div className="panel border-t-4 border-t-brand">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="font-mono text-xs uppercase tracking-[0.05em] text-muted">
-            Progres Magang · {PKL_TOTAL_DAYS} Hari Kerja
-          </div>
-          <div className="mb-1 font-mono text-[11px] text-muted">
-            {PKL_RANGE_LABEL} · Senin–Jumat
-          </div>
-          <h3 className="disp text-[26px] text-white">
-            {progress.filled}/{PKL_TOTAL_DAYS}{' '}
-            <span className="text-muted">hari terisi</span>
-            {progress.missing.length ? (
-              <span className="text-crimson"> · {progress.missing.length} kosong</span>
-            ) : (
-              <span className="text-emerald-400"> · lengkap!</span>
-            )}
-          </h3>
-        </div>
-        {progress.missing.length ? (
-          <button
-            type="button"
-            className="btn btn-y text-xs"
-            onClick={() => onJump(progress.missing[0])}
-          >
-            Isi {fmtShort(progress.missing[0])} →
-          </button>
-        ) : null}
-      </div>
-
-      <div className="mt-3 h-2 w-full bg-sub">
-        <div
-          className="h-full bg-brand transition-[width] duration-300"
-          style={{ width: `${progress.percent}%` }}
-        />
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <span className="font-mono text-[11px] uppercase text-muted">Hari kosong:</span>
-        {progress.missing.slice(0, 10).map((date) => (
-          <button
-            key={date}
-            type="button"
-            className="tag transition-colors hover:border-brand hover:text-brand"
-            onClick={() => onJump(date)}
-          >
-            {fmtShort(date)}
-          </button>
-        ))}
-        {progress.missing.length > 10 ? (
-          <span className="tag">+{progress.missing.length - 10} lagi</span>
-        ) : null}
-        {!progress.missing.length ? <span className="tag text-emerald-400">Tidak ada</span> : null}
-      </div>
-    </div>
-  )
-}
-
-function ProjectForm({ editing, onSubmit, onCancel }) {
-  const [form, setForm] = useState(() =>
-    editing
-      ? {
-          title: editing.title,
-          metric: editing.metric,
-          mock: editing.mock || 'web',
-          desc: editing.desc,
-          tags: (editing.tags || []).join(', '),
-        }
-      : PROJECT_DEFAULTS,
-  )
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    if (editing) {
-      setForm({
-        title: editing.title,
-        metric: editing.metric,
-        mock: editing.mock || 'web',
-        desc: editing.desc,
-        tags: (editing.tags || []).join(', '),
-      })
-    }
-  }, [editing])
-
-  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }))
-
-  return (
-    <form
-      id="project-form"
-      className={`panel transition-all ${
-        editing ? 'border-2 border-brand bg-[#1c1b12]' : 'border-t-4 border-t-brand'
-      }`}
-      onSubmit={async (event) => {
-        event.preventDefault()
-        if (saving) return
-        setSaving(true)
-        const ok = await onSubmit(form)
-        setSaving(false)
-        if (ok !== false && !editing) {
-          setForm(PROJECT_DEFAULTS)
-        }
-      }}
-    >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div>
-          <h3 className="disp flex items-center gap-2 text-[22px] text-white">
-            <span
-              className={`h-2.5 w-2.5 ${editing ? 'bg-brand' : 'bg-crimson'}`}
-              aria-hidden="true"
-            />
-            {editing ? 'Ganti / Edit Isi Project' : 'Tambah Featured Project Baru'}
-          </h3>
-          <p className="font-mono text-xs text-muted">
-            {editing
-              ? `Mengubah project: "${editing.title}"`
-              : 'Tambahkan project utama atau portofolio output magang'}
-          </p>
-        </div>
-        {editing ? (
-          <button className="btn btn-g text-xs" type="button" onClick={onCancel}>
-            Batal Ubah
-          </button>
-        ) : null}
-      </div>
-
-      <div className="grid gap-3.5 min-[760px]:grid-cols-2">
-        <label className="field min-[760px]:col-span-2">
-          Judul Project
-          <input
-            className="input"
-            required
-            placeholder="contoh: Portal Layanan Publik Online"
-            value={form.title}
-            onChange={set('title')}
-          />
-        </label>
-        <label className="field">
-          Badge Metric / Hasil
-          <input
-            className="input"
-            required
-            placeholder="contoh: 12 Halaman / 100% Selesai"
-            value={form.metric}
-            onChange={set('metric')}
-          />
-        </label>
-        <label className="field">
-          Tipe Visual Mockup
-          <select className="input" value={form.mock} onChange={set('mock')}>
-            <option value="web">Browser web</option>
-            <option value="lan">Topologi LAN</option>
-            <option value="archive">Database e-arsip</option>
-            <option value="dashboard">Dashboard sistem</option>
-          </select>
-        </label>
-        <label className="field min-[760px]:col-span-2">
-          Deskripsi Project
-          <textarea
-            className="input min-h-[110px] resize-y"
-            required
-            placeholder="Jelaskan fitur, tujuan, dan kontribusi project ini..."
-            value={form.desc}
-            onChange={set('desc')}
-          />
-        </label>
-        <label className="field min-[760px]:col-span-2">
-          Tech Stack / Alat yang Digunakan (pisahkan dengan koma)
-          <input
-            className="input"
-            placeholder="contoh: React, Tailwind CSS, PostgreSQL, Vite"
-            value={form.tags}
-            onChange={set('tags')}
-          />
-        </label>
-      </div>
-
-      <div className="mt-5 flex flex-wrap items-center gap-2.5">
-        <button
-          className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50"
-          type="submit"
-          disabled={saving}
-        >
-          {saving
-            ? 'Menyimpan...'
-            : editing
-              ? 'Simpan Perubahan Project'
-              : '+ Tambah Project Magang'}
-        </button>
-        {editing ? (
-          <button className="btn btn-g" type="button" disabled={saving} onClick={onCancel}>
-            Batal
-          </button>
-        ) : null}
-      </div>
-    </form>
-  )
-}
-
-function ProfileForm({ member, onSave, onChangePassword, onRemove, removeArmed, isAdmin }) {
-  const [form, setForm] = useState({
-    name: member.name,
-    role: member.role,
-    division: member.division,
-    build: member.build,
-    aura: member.aura,
-    bio: member.bio,
-  })
-
-  const [newPassword, setNewPassword] = useState('')
-  const [passMsg, setPassMsg] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [savingPass, setSavingPass] = useState(false)
-
-  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }))
-
-  const handlePasswordSubmit = async (e) => {
-    e.preventDefault()
-    if (!newPassword.trim() || savingPass) return
-    setSavingPass(true)
-    const ok = await onChangePassword(newPassword.trim())
-    setSavingPass(false)
-    if (ok !== false) {
-      setNewPassword('')
-      setPassMsg({ type: 'success', text: 'Password login berhasil diperbarui di Supabase!' })
-    } else {
-      setPassMsg({ type: 'error', text: 'Gagal memperbarui password di Supabase.' })
-    }
-    setTimeout(() => setPassMsg(null), 4000)
-  }
-
-  return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      <form
-        className="panel lg:col-span-8"
-        onSubmit={async (event) => {
-          event.preventDefault()
-          if (saving) return
-          setSaving(true)
-          await onSave(form)
-          setSaving(false)
-        }}
-      >
-        <h3 className="disp mb-4 text-[22px] text-white">Profil Anggota Magang</h3>
-
-        <div className="grid gap-3.5 min-[760px]:grid-cols-2">
-          <label className="field">
-            Nama Anggota
-            <input className="input" required value={form.name} onChange={set('name')} />
-          </label>
-          <label className="field">
-            Role / Peran
-            <input className="input" required value={form.role} onChange={set('role')} />
-          </label>
-          <label className="field">
-            Divisi Kerja
-            <input className="input" required value={form.division} onChange={set('division')} />
-          </label>
-          <label className="field">
-            Tipe Postur Karakter
-            <select className="input" value={form.build} onChange={set('build')}>
-              <option value="LIGHT">LIGHT (Ramping / Gesit)</option>
-              <option value="MEDIUM">MEDIUM (Sedang)</option>
-              <option value="HEAVY">HEAVY (Tinggi / Kokoh)</option>
-            </select>
-          </label>
-          <label className="field">
-            Warna Aura Spotlight
-            <div className="flex items-center gap-2">
-              <input
-                className="input h-11 w-16 p-1"
-                type="color"
-                value={form.aura}
-                onChange={set('aura')}
-              />
-              <span className="font-mono text-xs text-muted">{form.aura}</span>
-            </div>
-          </label>
-          <label className="field min-[760px]:col-span-2">
-            Bio / Ringkasan Tugas
-            <textarea
-              className="input min-h-[110px] resize-y"
-              required
-              value={form.bio}
-              onChange={set('bio')}
-            />
-          </label>
-        </div>
-
-        <div className="mt-5 flex flex-wrap gap-2.5">
-          <button
-            className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50"
-            type="submit"
-            disabled={saving}
-          >
-            {saving ? 'Menyimpan...' : 'Simpan Perubahan Profil'}
-          </button>
-          {isAdmin ? (
-            <button className="btn btn-g" type="button" disabled={saving} onClick={onRemove}>
-              {removeArmed ? 'Yakin hapus contestant ini?' : 'Hapus contestant'}
-            </button>
-          ) : null}
-        </div>
-      </form>
-
-      {/* Password Management */}
-      <div className="panel lg:col-span-4">
-        <h3 className="disp mb-2 text-[22px] text-white">Keamanan Akun</h3>
-        <p className="mb-4 text-xs text-muted">
-          Ganti password yang dipakai anggota ini untuk login di halaman login.
-        </p>
-
-        <form onSubmit={handlePasswordSubmit}>
-          <label className="field">
-            Password Baru
-            <input
-              className="input"
-              type="password"
-              required
-              placeholder="Masukkan password baru"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-            />
-          </label>
-
-          {passMsg ? (
-            <div
-              className={`mt-2 font-mono text-xs ${
-                passMsg.type === 'error' ? 'text-alert' : 'text-brand'
-              }`}
-              role={passMsg.type === 'error' ? 'alert' : 'status'}
-            >
-              {passMsg.text}
-            </div>
-          ) : null}
-
-          <button
-            className="btn btn-y mt-4 w-full disabled:cursor-not-allowed disabled:opacity-50"
-            type="submit"
-            disabled={savingPass}
-          >
-            {savingPass ? 'Menyimpan...' : 'Perbarui Password'}
-          </button>
-        </form>
-
-        <div className="mt-6 border-t border-line pt-4 font-mono text-[11px] leading-relaxed text-muted">
-          Default password akun jika belum diubah: <code className="text-brand">magang2026</code>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function AddForm({ onSubmit }) {
-  const [form, setForm] = useState({
-    name: '',
-    role: '',
-    division: '',
-    build: 'LIGHT',
-    aura: '#facc15',
-    bio: '',
-  })
-  const [saving, setSaving] = useState(false)
-
-  const set = (key) => (event) => setForm((f) => ({ ...f, [key]: event.target.value }))
-
-  return (
-    <form
-      className="panel"
-      onSubmit={async (event) => {
-        event.preventDefault()
-        if (saving) return
-        setSaving(true)
-        await onSubmit(form)
-        setSaving(false)
-      }}
-    >
-      <h3 className="disp mb-4 text-[22px] text-white">Tambah Anggota Magang Baru</h3>
-      <div className="grid gap-3.5 min-[760px]:grid-cols-2">
-        <label className="field">
-          Nama Lengkap
-          <input className="input" required value={form.name} onChange={set('name')} />
-        </label>
-        <label className="field">
-          Role / Posisi
-          <input className="input" required value={form.role} onChange={set('role')} />
-        </label>
-        <label className="field">
-          Divisi
-          <input className="input" required value={form.division} onChange={set('division')} />
-        </label>
-        <label className="field">
-          Tipe Postur Karakter
-          <select className="input" value={form.build} onChange={set('build')}>
-            <option value="LIGHT">LIGHT</option>
-            <option value="MEDIUM">MEDIUM</option>
-            <option value="HEAVY">HEAVY</option>
-          </select>
-        </label>
-        <label className="field">
-          Warna Aura Spotlight
-          <input
-            className="input h-11 p-[3px]"
-            type="color"
-            value={form.aura}
-            onChange={set('aura')}
-          />
-        </label>
-        <label className="field min-[760px]:col-span-2">
-          Bio &amp; Ringkasan Tugas
-          <textarea
-            className="input min-h-[110px] resize-y"
-            required
-            value={form.bio}
-            onChange={set('bio')}
-          />
-        </label>
-      </div>
-
-      <div className="mt-5 flex flex-wrap gap-2.5">
-        <button
-          className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50"
-          type="submit"
-          disabled={saving}
-        >
-          {saving ? 'Menyimpan...' : '+ Tambah ke Squad Arena'}
-        </button>
-      </div>
-    </form>
-  )
-}
-
-function BackupPanel({
-  data,
-  onImport,
-  onClear,
-  setMsg,
-  isSupabaseConfigured,
-  syncStatus,
-  syncError,
-  isSyncing,
-  onRefreshSupabase,
-}) {
-  const [text, setText] = useState(() => JSON.stringify(data, null, 2))
-  const [armed, setArmed] = useState(false)
-  const fileRef = useRef(null)
-
-  useEffect(() => {
-    setText(JSON.stringify(data, null, 2))
-  }, [data])
-
-  const copy = () => {
-    navigator.clipboard?.writeText(text).then(
-      () => setMsg('JSON disalin ke clipboard.'),
-      () => setMsg('Gagal menyalin otomatis. Tekan Ctrl+C pada teks.', 'error'),
-    )
-  }
-
-  const readFile = (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
     const reader = new FileReader()
-    reader.onload = () => onImport(String(reader.result))
-    reader.readAsText(file)
-    event.target.value = ''
-  }
-
-  return (
-    <div className="panel">
-      <h3 className="disp mb-2 text-[22px] text-white">Backup &amp; Import Data JSON</h3>
-      <p className="mb-3.5 text-sm text-muted">
-        Salin data JSON di bawah sebagai cadangan, atau unggah berkas JSON untuk memulihkan data
-        langsung ke Supabase. Tombol kosongkan menghapus semua jurnal dan project di database
-        Supabase, sedangkan akun anggota tetap tersimpan.
-      </p>
-      <label className="field">
-        Data JSON
-        <textarea
-          className="input min-h-[260px] font-mono text-xs"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
-      </label>
-      <div className="mt-4 flex flex-wrap gap-2.5">
-        <button className="btn btn-y" type="button" onClick={copy}>
-          Salin JSON
-        </button>
-        <button
-          className="btn btn-r disabled:cursor-not-allowed disabled:opacity-50"
-          type="button"
-          disabled={isSyncing}
-          onClick={() => onImport(text)}
-        >
-          {isSyncing ? 'Memproses...' : 'Impor ke Supabase'}
-        </button>
-        <button
-          className="btn btn-g disabled:cursor-not-allowed disabled:opacity-50"
-          type="button"
-          disabled={isSyncing}
-          onClick={() => fileRef.current?.click()}
-        >
-          Unggah Berkas .json
-        </button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={readFile}
-        />
-        <button
-          className="btn btn-r disabled:cursor-not-allowed disabled:opacity-50"
-          type="button"
-          disabled={isSyncing}
-          onClick={() => {
-            if (!armed) {
-              setArmed(true)
-              setMsg('Klik sekali lagi untuk mengosongkan semua jurnal dan project di Supabase.', 'info')
-              return
-            }
-            setArmed(false)
-            onClear()
-          }}
-        >
-          {armed ? 'Yakin kosongkan semua?' : 'Kosongkan Jurnal & Project'}
-        </button>
-      </div>
-
-      {/* Supabase Cloud Database Info & Refresh */}
-      <div className="mt-8 border-t border-line pt-6">
-        <h4 className="disp text-[19px] text-white">Database Cloud (Supabase)</h4>
-        {isSupabaseConfigured ? (
-          <div className="mt-2">
-            <p className="mb-3 text-xs text-muted">
-              Status koneksi: <strong className="text-zinc-200">{syncStatus}</strong>. Semua data
-              anggota, jurnal, dan project dibaca serta disimpan langsung ke PostgreSQL Supabase
-              dengan pembaruan real-time.
-            </p>
-            {syncError ? (
-              <div
-                className="mb-3 border border-alert/40 bg-alert/10 p-3 font-mono text-xs text-red-200"
-                role="alert"
-              >
-                {syncError}
-              </div>
-            ) : null}
-            <button
-              className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50"
-              type="button"
-              disabled={isSyncing}
-              onClick={onRefreshSupabase}
-            >
-              {isSyncing ? 'Menyinkronkan...' : 'Muat Ulang Data dari Supabase'}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3 border border-alert/40 bg-alert/10 p-4 font-mono text-xs text-zinc-200">
-            <p className="mb-2 font-semibold text-alert">Konfigurasi Supabase bermasalah</p>
-            {syncError ? <p className="mb-3 text-red-200">{syncError}</p> : null}
-            <ol className="list-inside list-decimal space-y-1.5 text-[11px] text-muted">
-              <li>Buat project di <strong className="text-white">supabase.com</strong>.</li>
-              <li>Buka <strong className="text-white">SQL Editor</strong>, lalu jalankan skrip <strong className="text-brand">supabase/schema.sql</strong>.</li>
-              <li>Isi <strong className="text-white">VITE_SUPABASE_URL</strong> dan <strong className="text-white">VITE_SUPABASE_ANON_KEY</strong> (gunakan <strong className="text-brand">Publishable Key sb_publishable_...</strong> atau Legacy Anon Key, bukan <code className="text-alert">sb_secret_...</code>) di <strong className="text-white">.env</strong>.</li>
-              <li>Restart dev server (<code className="text-brand">npm run dev</code>).</li>
-            </ol>
-          </div>
-        )}
-      </div>
-    </div>
-  )
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('File gambar tidak dapat diproses.'))
+      img.onload = () => {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1
+        const w = Math.round(img.width * scale)
+        const h = Math.round(img.height * scale)
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0, w, h)
+        resolve(canvas.toDataURL('image/jpeg', quality))
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  })
 }
 
 export default function Dashboard({
@@ -1069,476 +63,593 @@ export default function Dashboard({
   data,
   api,
   memberId,
+  initialTab = 'journals',
   syncStatus,
   syncError,
   isSyncing,
-  isSupabaseConfigured,
   onMemberChange,
   onClose,
   onLogout,
 }) {
   const isAdmin = session?.role === 'admin'
-  const isMember = session?.role === 'member'
+  const activeMemberId = isAdmin ? memberId : session?.memberId || memberId
+  const activeMember =
+    data.members.find((m) => m.id === activeMemberId) || data.members[0]
 
-  // Jika login sebagai member, batasi memberId ke akunnya sendiri
-  const effectiveMemberId = isMember
-    ? session.memberId
-    : data.members.some((m) => m.id === memberId)
-    ? memberId
-    : data.members[0]?.id
+  const [tab, setTab] = useState(initialTab || 'journals')
+  const [notice, setNotice] = useState('')
+  const [noticeTone, setNoticeTone] = useState('ok') // 'ok' | 'err'
 
-  const member = data.members.find((m) => m.id === effectiveMemberId) ?? data.members[0]
-
-  const [tab, setTab] = useState('journal')
-  const [editJ, setEditJ] = useState(null)
-  const [editP, setEditP] = useState(null)
-  const [arm, setArm] = useState(null)
-  const [feedback, setFeedback] = useState(null)
-  const [jMode, setJMode] = useState('quick')
-  const [jump, setJump] = useState(null)
-  const feedbackTimerRef = useRef(null)
-
-  const setMsg = (text, type = 'success', duration = 4500) => {
-    if (feedbackTimerRef.current) {
-      window.clearTimeout(feedbackTimerRef.current)
-      feedbackTimerRef.current = null
-    }
-    if (!text) {
-      setFeedback(null)
-      return
-    }
-    setFeedback({ type, text })
-    if (duration > 0) {
-      feedbackTimerRef.current = window.setTimeout(() => {
-        setFeedback(null)
-        feedbackTimerRef.current = null
-      }, duration)
-    }
+  const showMsg = (text, tone = 'ok') => {
+    setNotice(text)
+    setNoticeTone(tone)
   }
 
   useEffect(() => {
-    return () => {
-      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current)
-    }
-  }, [])
+    if (initialTab) setTab(initialTab)
+  }, [initialTab])
 
-  // Filter & search untuk jurnal
-  const [jMonth, setJMonth] = useState(0)
-  const [jStatus, setJStatus] = useState('')
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  // ------------------- TAB 1: JURNAL HARIAN -------------------
+  const memberJournals = useMemo(
+    () =>
+      data.journals
+        .filter((j) => j.memberId === activeMember?.id)
+        .sort(byDate),
+    [activeMember?.id, data.journals],
+  )
+  const filledDates = useMemo(() => memberJournals.map((j) => j.date), [memberJournals])
+
+  const [editingJournal, setEditingJournal] = useState(null)
+  const [jForm, setJForm] = useState(() => ({
+    date: defaultJournalDate(filledDates),
+    category: 'Pengembangan',
+    title: '',
+    desc: '',
+    result: '',
+    status: 'Selesai',
+  }))
   const [jSearch, setJSearch] = useState('')
+  const [jMonth, setJMonth] = useState(0)
+  const [armedDeleteJournal, setArmedDeleteJournal] = useState(null)
 
-  const journals = useMemo(
-    () => data.journals.filter((j) => j.memberId === effectiveMemberId).sort(byDate),
-    [data.journals, effectiveMemberId],
-  )
-
-  const filledDates = useMemo(() => journals.map((journal) => journal.date), [journals])
-  const lastJournal = journals.length ? journals[journals.length - 1] : null
-
-  const pklProgress = useMemo(() => {
-    const missing = missingPklDates(filledDates)
-    const filled = PKL_TOTAL_DAYS - missing.length
-    return {
-      filled,
-      missing,
-      percent: Math.round((filled / PKL_TOTAL_DAYS) * 100),
-    }
-  }, [filledDates])
-
-  const initialJournalDate = jump?.date || defaultJournalDate(filledDates)
-  const batchDates = pklProgress.missing.slice(0, 5)
-  const draftKey = `pkl-journal-draft-v2:${effectiveMemberId}`
-
-  const projects = useMemo(
-    () => data.projects.filter((p) => p.memberId === effectiveMemberId),
-    [data.projects, effectiveMemberId],
-  )
-
-  // Filtered journals for view
-  const filteredJournals = useMemo(() => {
-    return journals.filter((j) => {
-      if (jMonth && j.month !== jMonth) return false
-      if (jStatus && j.status !== jStatus) return false
-      if (jSearch) {
-        const q = jSearch.toLowerCase()
-        return (
-          j.title.toLowerCase().includes(q) ||
-          j.desc.toLowerCase().includes(q) ||
-          j.category.toLowerCase().includes(q)
-        )
-      }
-      return true
+  useEffect(() => {
+    setEditingJournal(null)
+    setArmedDeleteJournal(null)
+    setJForm({
+      date: defaultJournalDate(
+        data.journals.filter((j) => j.memberId === activeMember?.id).map((j) => j.date),
+      ),
+      category: 'Pengembangan',
+      title: '',
+      desc: '',
+      result: '',
+      status: 'Selesai',
     })
-  }, [journals, jMonth, jStatus, jSearch])
+  }, [activeMember?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const stats = useMemo(() => {
-    const total = journals.length
-    const selesai = journals.filter((j) => j.status === 'Selesai').length
-    const proses = journals.filter((j) => j.status !== 'Selesai').length
-    const totalProj = projects.length
-    return { total, selesai, proses, totalProj }
-  }, [journals, projects])
-
-  const editingJournal = editJ ? journals.find((j) => j.id === editJ) : null
-  const editingProject = editP ? projects.find((p) => p.id === editP) : null
-
-  const changeMember = (id) => {
-    onMemberChange(id)
-    setEditJ(null)
-    setEditP(null)
-    setArm(null)
-    setMsg('')
-    setJMode('quick')
-    setJump(null)
+  const startEditJournal = (journal) => {
+    setEditingJournal(journal)
+    setJForm({
+      date: journal.date,
+      category: journal.category || 'Pengembangan',
+      title: journal.title || '',
+      desc: journal.desc || '',
+      result: journal.result || '',
+      status: journal.status || 'Selesai',
+    })
+    showMsg(`Menyunting kegiatan tanggal ${fmtDateOnly(journal.date)}.`)
   }
 
-  const changeTab = (next) => {
-    setTab(next)
-    setEditJ(null)
-    setEditP(null)
-    setArm(null)
-    setMsg('')
-    setJMode('quick')
-    setJump(null)
-  }
-
-  const startEditJournal = (id) => {
-    setEditJ(id)
-    setJMode('quick')
-    setJump(null)
-    setMsg('')
-    setTimeout(() => {
-      document.getElementById('journal-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 50)
-  }
-
-  const jumpToJournalDate = (date) => {
-    setEditJ(null)
-    setJMode('quick')
-    setJump({ date, token: Date.now() })
-    setTimeout(() => {
-      document.getElementById('journal-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 50)
-  }
-
-  const startEditProject = (id) => {
-    setEditP(id)
-    setMsg('')
-    setTimeout(() => {
-      document.getElementById('project-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 50)
-  }
-
-  const saveJournal = async (form, mode = 'stay') => {
-    const id = editJ || `j${Date.now()}`
-    const res = await api.saveJournal(
-      {
-        id,
-        memberId: effectiveMemberId,
-        date: form.date,
-        month: monthOf(form.date),
-        category: form.category.trim(),
-        title: form.title.trim(),
-        desc: form.desc.trim(),
-        photo: form.photo,
-        status: form.status,
-      },
-      editJ,
-    )
-    if (!res.success) {
-      setMsg(`Gagal menyimpan kegiatan ke Supabase: ${res.error}`, 'error', 6000)
-      return false
-    }
-    setMsg(
-      editJ
-        ? 'Isi kegiatan berhasil diperbarui di Supabase!'
-        : mode === 'next'
-          ? 'Kegiatan tersimpan ke Supabase. Form siap untuk tanggal berikutnya.'
-          : 'Kegiatan tersimpan ke Supabase. Kamu bisa tambah kegiatan lain di tanggal yang sama.',
-    )
-    setEditJ(null)
-    setJump(null)
-    return true
-  }
-
-  const saveWeek = async (entries) => {
-    const stamp = Date.now()
-    const payload = entries.map((entry, index) => ({
-      id: `j${stamp}-${index}`,
-      memberId: effectiveMemberId,
-      date: entry.date,
-      month: monthOf(entry.date),
-      category: entry.category,
-      title: entry.title,
-      desc: entry.desc,
-      photo: entry.photo,
-      status: entry.status,
-    }))
-
-    const res = await api.saveJournals(payload)
-    if (!res.success) {
-      setMsg(`Gagal menyimpan kegiatan mingguan ke Supabase: ${res.error}`, 'error', 6000)
-      return false
-    }
-
-    setJMode('quick')
-    setJump(null)
-    setMsg(`${entries.length} kegiatan berhasil disimpan ke Supabase!`)
-    return true
-  }
-
-  const saveProject = async (form) => {
-    const id = editP || `p${Date.now()}`
-    const res = await api.saveProject(
-      {
-        id,
-        memberId: effectiveMemberId,
-        title: form.title.trim(),
-        metric: form.metric.trim(),
-        desc: form.desc.trim(),
-        mock: form.mock,
-        tags: form.tags
-          .split(',')
-          .map((tag) => tag.trim())
-          .filter(Boolean),
-      },
-      editP,
-    )
-    if (!res.success) {
-      setMsg(`Gagal menyimpan project ke Supabase: ${res.error}`, 'error', 6000)
-      return false
-    }
-    setMsg(
-      editP
-        ? 'Isi project berhasil diperbarui di Supabase!'
-        : 'Project baru berhasil disimpan ke Supabase!',
-    )
-    setEditP(null)
-    return true
-  }
-
-  const saveProfile = async (form) => {
-    const res = await api.saveProfile(effectiveMemberId, form)
-    if (!res.success) {
-      setMsg(`Gagal menyimpan profil ke Supabase: ${res.error}`, 'error', 6000)
-      return false
-    }
-    setMsg('Profil berhasil disimpan ke Supabase!')
-    return true
-  }
-
-  const changePassword = async (pass) => {
-    const res = await api.changePassword(effectiveMemberId, pass)
-    if (!res.success) {
-      setMsg(`Gagal memperbarui password di Supabase: ${res.error}`, 'error', 6000)
-      return false
-    }
-    setMsg('Password login berhasil diperbarui di Supabase!')
-    return true
-  }
-
-  const addMember = async (form) => {
-    const index = data.members.length
-    const next = {
-      id: `m${Date.now()}`,
-      ...form,
-      sx: BUILD[form.build].sx,
-      sy: BUILD[form.build].sy,
-      skin: SKIN[index % SKIN.length],
-      hair: HAIR[index % HAIR.length],
-      hairColor: '#1a1410',
-      password: 'magang2026',
-    }
-    const res = await api.addMember(next)
-    if (!res.success) {
-      setMsg(`Gagal menambahkan anggota ke Supabase: ${res.error}`, 'error', 6000)
-      return false
-    }
-    onMemberChange(next.id)
-    setTab('profile')
-    setMsg('Contestant baru ditambahkan ke Supabase dan panggung arena!')
-    return true
-  }
-
-  const removeMember = async () => {
-    if (data.members.length <= 1) {
-      setMsg('Minimal satu contestant harus tersisa.', 'error')
+  const handleSaveJournal = (mode) => async (event) => {
+    event.preventDefault()
+    if (!activeMember) return
+    const desc = jForm.desc.trim()
+    const result = jForm.result.trim()
+    if (!desc) {
+      showMsg('Deskripsi kegiatan wajib diisi.', 'err')
       return
     }
-    if (arm !== `m:${effectiveMemberId}`) {
-      setArm(`m:${effectiveMemberId}`)
+    if (!result) {
+      showMsg('Kolom Hasil kegiatan wajib diisi agar memenuhi 5 komponen wajib.', 'err')
       return
     }
-    const fallback = data.members.find((m) => m.id !== effectiveMemberId)
-    const res = await api.removeMember(effectiveMemberId)
-    if (!res.success) {
-      setMsg(`Gagal menghapus contestant di Supabase: ${res.error}`, 'error', 6000)
-      return
+
+    const entry = {
+      id: editingJournal ? editingJournal.id : `j-${activeMember.id}-${Date.now()}`,
+      memberId: activeMember.id,
+      date: jForm.date,
+      month: monthOf(jForm.date),
+      category: jForm.category || 'Pengembangan',
+      title: jForm.title.trim() || autoTitle(desc),
+      desc,
+      result,
+      photo: editingJournal?.photo || 'none',
+      status: jForm.status || 'Selesai',
+      isDraft: false,
     }
-    onMemberChange(fallback?.id ?? null)
-    setEditJ(null)
-    setEditP(null)
-    setArm(null)
-    setMsg('Contestant berhasil dihapus dari Supabase.')
+
+    const res = await api.saveJournal(entry, editingJournal?.id || null)
+    if (res.success) {
+      showMsg(
+        res.warning ||
+          (editingJournal
+            ? 'Entri jurnal berhasil diperbarui.'
+            : 'Entri jurnal baru berhasil disimpan.'),
+      )
+      setEditingJournal(null)
+      const nextDate =
+        mode === 'next' ? nextEmptyPklDate(jForm.date, [...filledDates, jForm.date]) : jForm.date
+      setJForm({
+        date: nextDate,
+        category: jForm.category,
+        title: '',
+        desc: '',
+        result: '',
+        status: 'Selesai',
+      })
+    } else {
+      showMsg(res.error || 'Gagal menyimpan jurnal.', 'err')
+    }
   }
 
-  const removeJournal = async (id) => {
-    if (arm !== id) {
-      setArm(id)
+  const handleDeleteJournal = async (id) => {
+    if (armedDeleteJournal !== id) {
+      setArmedDeleteJournal(id)
       return
     }
     const res = await api.deleteJournal(id)
-    setArm(null)
-    if (!res.success) {
-      setMsg(`Gagal menghapus kegiatan di Supabase: ${res.error}`, 'error', 6000)
-      return
+    setArmedDeleteJournal(null)
+    if (res.success) {
+      if (editingJournal?.id === id) setEditingJournal(null)
+      showMsg(res.warning || 'Entri jurnal berhasil dihapus.')
+    } else {
+      showMsg(res.error || 'Gagal menghapus jurnal.', 'err')
     }
-    if (editJ === id) setEditJ(null)
-    setMsg('Kegiatan magang berhasil dihapus dari Supabase.')
   }
 
-  const removeProject = async (id) => {
-    if (arm !== id) {
-      setArm(id)
-      return
-    }
-    const res = await api.deleteProject(id)
-    setArm(null)
-    if (!res.success) {
-      setMsg(`Gagal menghapus project di Supabase: ${res.error}`, 'error', 6000)
-      return
-    }
-    if (editP === id) setEditP(null)
-    setMsg('Project berhasil dihapus dari Supabase.')
-  }
+  const filteredDashboardJournals = useMemo(() => {
+    const q = jSearch.trim().toLowerCase()
+    return memberJournals.filter((j) => {
+      if (jMonth && j.month !== jMonth) return false
+      if (!q) return true
+      return `${j.date} ${j.title} ${j.desc} ${j.result || ''} ${j.category}`
+        .toLowerCase()
+        .includes(q)
+    })
+  }, [jMonth, jSearch, memberJournals])
 
-  const importJson = async (raw) => {
-    let parsed
+  // ------------------- TAB 2: BIODATA INSTANSI -------------------
+  const [companyForm, setCompanyForm] = useState(data.company)
+  useEffect(() => {
+    setCompanyForm(data.company)
+  }, [data.company])
+
+  const handleLogoUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
     try {
-      parsed = JSON.parse(raw)
-      if (
-        !parsed ||
-        !Array.isArray(parsed.members) ||
-        !parsed.members.length ||
-        !Array.isArray(parsed.journals) ||
-        !Array.isArray(parsed.projects)
-      ) {
-        throw new Error('invalid')
-      }
+      const dataUrl = await compressImageFile(file, 360, 0.9)
+      setCompanyForm((prev) => ({ ...prev, logoUrl: dataUrl }))
+      showMsg('Logo siap disimpan. Klik Simpan Biodata Instansi untuk menerapkan.')
+    } catch (err) {
+      showMsg(err.message, 'err')
+    }
+  }
+
+  const handleHeroPhotoUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const dataUrl = await compressImageFile(file, 1600, 0.84)
+      setCompanyForm((prev) => ({ ...prev, heroPhotoUrl: dataUrl }))
+      showMsg('Foto background Hero siap disimpan. Klik Simpan Biodata Instansi untuk menerapkan.')
+    } catch (err) {
+      showMsg(err.message, 'err')
+    }
+  }
+
+  const handleSaveCompany = async (event) => {
+    event.preventDefault()
+    const isStillPlaceholder = String(companyForm.supervisorName || '').includes('[ISI')
+    const res = await api.saveCompany({
+      ...companyForm,
+      supervisorPlaceholder: isStillPlaceholder,
+    })
+    if (res.success) {
+      showMsg(res.warning || 'Biodata instansi berhasil disimpan.')
+    } else {
+      showMsg(res.error || 'Gagal menyimpan biodata instansi.', 'err')
+    }
+  }
+
+  // ------------------- TAB 3: DOKUMENTASI FOTO & VIDEO -------------------
+  const [videoForm, setVideoForm] = useState(data.documentations.video)
+  useEffect(() => {
+    setVideoForm(data.documentations.video)
+  }, [data.documentations.video])
+
+  const [editingPhotoId, setEditingPhotoId] = useState(null)
+  const [photoForm, setPhotoForm] = useState({
+    title: '',
+    caption: '',
+    category: DOC_CATEGORIES[0],
+    date: '2026-10-15',
+    memberId: activeMember?.id || 'ahmad',
+    imageUrl: '',
+  })
+  const [armedDeletePhoto, setArmedDeletePhoto] = useState(null)
+
+  const startEditPhoto = (photo) => {
+    setEditingPhotoId(photo.id)
+    setPhotoForm({
+      title: photo.title || '',
+      caption: photo.caption || '',
+      category: photo.category || DOC_CATEGORIES[0],
+      date: photo.date || '2026-10-15',
+      memberId: photo.memberId || activeMember?.id || 'ahmad',
+      imageUrl: photo.imageUrl || '',
+    })
+    showMsg(`Menyunting foto: ${photo.title}`)
+  }
+
+  const handlePhotoUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const dataUrl = await compressImageFile(file, 960, 0.8)
+      setPhotoForm((prev) => ({ ...prev, imageUrl: dataUrl }))
+      showMsg('Foto berhasil dimuat dan dikompresi. Klik Simpan Foto untuk menyimpan.')
+    } catch (err) {
+      showMsg(err.message, 'err')
+    }
+  }
+
+  const handleSavePhoto = async (event) => {
+    event.preventDefault()
+    if (!photoForm.title.trim() || !photoForm.caption.trim()) {
+      showMsg('Judul dan caption foto wajib diisi.', 'err')
+      return
+    }
+    const existing = data.documentations.photos || []
+    const nextPhoto = {
+      id: editingPhotoId || `doc-photo-${Date.now()}`,
+      title: photoForm.title.trim(),
+      caption: photoForm.caption.trim(),
+      category: photoForm.category,
+      date: photoForm.date,
+      memberId: photoForm.memberId,
+      imageUrl: photoForm.imageUrl.trim(),
+      isPlaceholder: !photoForm.imageUrl.trim(),
+    }
+
+    const nextPhotos = editingPhotoId
+      ? existing.map((p) => (p.id === editingPhotoId ? nextPhoto : p))
+      : [...existing, nextPhoto]
+
+    const res = await api.saveDocumentations({
+      ...data.documentations,
+      photos: nextPhotos,
+    })
+    if (res.success) {
+      showMsg(
+        res.warning ||
+          (editingPhotoId ? 'Foto dokumentasi diperbarui.' : 'Foto dokumentasi baru ditambahkan.'),
+      )
+      setEditingPhotoId(null)
+      setPhotoForm({
+        title: '',
+        caption: '',
+        category: DOC_CATEGORIES[0],
+        date: '2026-10-15',
+        memberId: activeMember?.id || 'ahmad',
+        imageUrl: '',
+      })
+    } else {
+      showMsg(res.error || 'Gagal menyimpan dokumentasi foto.', 'err')
+    }
+  }
+
+  const handleDeletePhoto = async (id) => {
+    if (armedDeletePhoto !== id) {
+      setArmedDeletePhoto(id)
+      return
+    }
+    const nextPhotos = (data.documentations.photos || []).filter((p) => p.id !== id)
+    const res = await api.saveDocumentations({
+      ...data.documentations,
+      photos: nextPhotos,
+    })
+    setArmedDeletePhoto(null)
+    if (res.success) {
+      if (editingPhotoId === id) setEditingPhotoId(null)
+      showMsg(res.warning || 'Foto berhasil dihapus.')
+    } else {
+      showMsg(res.error || 'Gagal menghapus foto.', 'err')
+    }
+  }
+
+  const handleSaveVideo = async (event) => {
+    event.preventDefault()
+    const nextVideo = {
+      ...videoForm,
+      title: videoForm.title.trim() || 'Video Dokumentasi Magang',
+      caption: videoForm.caption.trim(),
+      videoUrl: videoForm.videoUrl.trim(),
+      isPlaceholder: !videoForm.videoUrl.trim(),
+    }
+    const res = await api.saveDocumentations({
+      ...data.documentations,
+      video: nextVideo,
+    })
+    if (res.success) {
+      showMsg(res.warning || 'Video dokumentasi berhasil disimpan.')
+    } else {
+      showMsg(res.error || 'Gagal menyimpan video dokumentasi.', 'err')
+    }
+  }
+
+  // ------------------- TAB 4: PROFIL SISWA & PROYEK -------------------
+  const [profileForm, setProfileForm] = useState(null)
+  const [newPassword, setNewPassword] = useState('')
+  const [editingProject, setEditingProject] = useState(null)
+  const [projForm, setProjForm] = useState({
+    title: '',
+    metric: '',
+    desc: '',
+    tags: '',
+  })
+
+  useEffect(() => {
+    if (!activeMember) return
+    setProfileForm({
+      name: activeMember.name || '',
+      fullName: activeMember.fullName || '',
+      nis: activeMember.nis || '',
+      studentClass: activeMember.studentClass || 'XI RPL',
+      major: activeMember.major || 'Rekayasa Perangkat Lunak (RPL)',
+      school: activeMember.school || 'SMK Negeri 20 Jakarta',
+      placement: activeMember.placement || 'Ditjen Kuathan Kementerian Pertahanan RI',
+      role: activeMember.role || '',
+      division: activeMember.division || '',
+      photoUrl: activeMember.photoUrl || '',
+      bio: activeMember.bio || '',
+      competenciesText: (activeMember.competencies || []).join('\n'),
+      toolsText: (activeMember.tools || []).join(', '),
+      experience: activeMember.experience || '',
+      github: activeMember.social?.github || '',
+      linkedin: activeMember.social?.linkedin || '',
+      email: activeMember.social?.email || '',
+    })
+    setEditingProject(null)
+    setProjForm({ title: '', metric: '', desc: '', tags: '' })
+  }, [activeMember])
+
+  const handleProfilePhotoUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const dataUrl = await compressImageFile(file, 640, 0.85)
+      setProfileForm((prev) => ({ ...prev, photoUrl: dataUrl }))
+      showMsg('Foto profil siap disimpan. Klik Simpan Profil Siswa.')
+    } catch (err) {
+      showMsg(err.message, 'err')
+    }
+  }
+
+  const handleSaveProfile = async (event) => {
+    event.preventDefault()
+    if (!activeMember || !profileForm) return
+    const patch = {
+      name: profileForm.name.trim() || activeMember.name,
+      fullName: profileForm.fullName.trim() || profileForm.name.trim(),
+      nis: profileForm.nis.trim(),
+      studentClass: profileForm.studentClass.trim() || 'XI RPL',
+      major: profileForm.major.trim() || 'Rekayasa Perangkat Lunak (RPL)',
+      school: profileForm.school.trim() || 'SMK Negeri 20 Jakarta',
+      placement: profileForm.placement.trim() || 'Ditjen Kuathan Kementerian Pertahanan RI',
+      role: profileForm.role.trim(),
+      division: profileForm.division.trim(),
+      photoUrl: profileForm.photoUrl.trim(),
+      bio: profileForm.bio.trim(),
+      competencies: profileForm.competenciesText
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      tools: profileForm.toolsText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+      experience: profileForm.experience.trim(),
+      social: {
+        github: profileForm.github.trim(),
+        linkedin: profileForm.linkedin.trim(),
+        email: profileForm.email.trim(),
+      },
+    }
+    const res = await api.saveProfile(activeMember.id, patch)
+    if (res.success) {
+      showMsg(res.warning || `Profil ${patch.name} berhasil disimpan.`)
+    } else {
+      showMsg(res.error || 'Gagal menyimpan profil siswa.', 'err')
+    }
+  }
+
+  const handlePasswordChange = async (event) => {
+    event.preventDefault()
+    if (!activeMember || newPassword.trim().length < 4) {
+      showMsg('Password baru minimal 4 karakter.', 'err')
+      return
+    }
+    const res = await api.changePassword(activeMember.id, newPassword.trim())
+    if (res.success) {
+      setNewPassword('')
+      showMsg(res.warning || 'Password login berhasil diperbarui.')
+    } else {
+      showMsg(res.error || 'Gagal memperbarui password.', 'err')
+    }
+  }
+
+  const memberProjects = useMemo(
+    () => data.projects.filter((p) => p.memberId === activeMember?.id),
+    [activeMember?.id, data.projects],
+  )
+
+  const handleSaveProject = async (event) => {
+    event.preventDefault()
+    if (!activeMember || !projForm.title.trim()) {
+      showMsg('Judul proyek wajib diisi.', 'err')
+      return
+    }
+    const entry = {
+      id: editingProject ? editingProject.id : `proj-${activeMember.id}-${Date.now()}`,
+      memberId: activeMember.id,
+      title: projForm.title.trim(),
+      metric: projForm.metric.trim() || 'Keluaran Magang',
+      mock: editingProject?.mock || 'web',
+      desc: projForm.desc.trim(),
+      tags: projForm.tags
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    }
+    const res = await api.saveProject(entry, editingProject?.id || null)
+    if (res.success) {
+      showMsg(res.warning || 'Proyek berhasil disimpan.')
+      setEditingProject(null)
+      setProjForm({ title: '', metric: '', desc: '', tags: '' })
+    } else {
+      showMsg(res.error || 'Gagal menyimpan proyek.', 'err')
+    }
+  }
+
+  // ------------------- TAB 5: SISTEM & CADANGAN -------------------
+  const importRef = useRef(null)
+  const [newMemberForm, setNewMemberForm] = useState({ name: '', role: '', division: '' })
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `laporan-magang-ditjen-kuathan-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    showMsg('Berkas cadangan JSON berhasil diunduh.')
+  }
+
+  const handleImportJson = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text)
+      const res = await api.importData(parsed)
+      if (res.success) showMsg(res.warning || 'Data cadangan JSON berhasil diimpor.')
+      else showMsg(res.error || 'Gagal mengimpor data.', 'err')
     } catch {
-      setMsg('Impor gagal. Pastikan format JSON memuat members, journals, dan projects.', 'error', 6000)
+      showMsg('Format file JSON tidak valid.', 'err')
+    }
+    event.target.value = ''
+  }
+
+  const handleAddMember = async (event) => {
+    event.preventDefault()
+    if (!newMemberForm.name.trim()) return
+    const id = newMemberForm.name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    if (!id || data.members.some((m) => m.id === id)) {
+      showMsg('Nama/ID anggota sudah terdaftar.', 'err')
       return
     }
-
-    setMsg('Mengimpor data ke Supabase...', 'info', 0)
-    const res = await api.importData(parsed)
-    if (!res.success) {
-      setMsg(`Gagal mengimpor data ke Supabase: ${res.error}`, 'error', 6000)
-      return
-    }
-    onMemberChange(parsed.members[0].id)
-    setEditJ(null)
-    setEditP(null)
-    setArm(null)
-    setMsg(
-      `Impor ke Supabase berhasil: ${parsed.members.length} contestant, ${parsed.journals.length} jurnal, ${parsed.projects.length} project.`,
-    )
-  }
-
-  const clearData = async () => {
-    setMsg('Mengosongkan semua jurnal dan project di Supabase...', 'info', 0)
-    const res = await api.clearData()
-    setEditJ(null)
-    setEditP(null)
-    setArm(null)
-    setJump(null)
+    const res = await api.addMember({
+      id,
+      name: newMemberForm.name.trim(),
+      fullName: newMemberForm.name.trim(),
+      nis: '',
+      studentClass: 'XI RPL',
+      major: 'Rekayasa Perangkat Lunak (RPL)',
+      school: 'SMK Negeri 20 Jakarta',
+      placement: data.company.shortName,
+      role: newMemberForm.role.trim() || 'Peserta Magang',
+      division: newMemberForm.division.trim() || 'Pengembangan Web',
+      build: 'LIGHT',
+      sx: 1,
+      sy: 1,
+      aura: '#8f181b',
+      skin: '#d9a07a',
+      hair: 'crop',
+      hairColor: '#1a1410',
+      photoUrl: '',
+      bio: 'Peserta magang industri kelas XI RPL SMK Negeri 20 Jakarta.',
+      competencies: ['Pengembangan Perangkat Lunak'],
+      tools: ['VS Code', 'Git'],
+      experience: 'Mengikuti kegiatan magang industri selama 2 bulan.',
+      social: { github: '', linkedin: '', email: '' },
+    })
     if (res.success) {
-      setMsg('Semua jurnal dan project berhasil dikosongkan di Supabase. Akun anggota tetap tersimpan.')
+      setNewMemberForm({ name: '', role: '', division: '' })
+      onMemberChange(id)
+      showMsg(res.warning || `Anggota ${newMemberForm.name.trim()} ditambahkan.`)
     } else {
-      setMsg(`Gagal mengosongkan data di Supabase: ${res.error}`, 'error', 6000)
+      showMsg(res.error || 'Gagal menambahkan anggota.', 'err')
     }
   }
 
-  const handleRefreshSupabase = async () => {
-    setMsg('Memuat ulang data terbaru dari Supabase...', 'info', 0)
-    const res = await api.refresh()
-    if (res.success) {
-      setMsg('Data berhasil dimuat ulang dari Supabase!')
-    } else {
-      setMsg(`Gagal memuat ulang: ${res.error}`, 'error', 6000)
-    }
-  }
+  const tabs = [
+    { id: 'journals', label: `Jurnal Harian (${memberJournals.length})` },
+    { id: 'company', label: 'Biodata Instansi' },
+    { id: 'docs', label: `Dokumentasi (${data.documentations.photos.length} + 1)` },
+    { id: 'profile', label: 'Profil Siswa & Proyek' },
+    { id: 'system', label: 'Cadangan & Tim' },
+  ]
 
-  const tabs = useMemo(() => {
-    const list = [
-      ['journal', '📝 Jurnal Kegiatan'],
-      ['project', '🚀 Featured Project'],
-      ['profile', '👤 Profil & Akun'],
-    ]
-    if (isAdmin) {
-      list.push(['add', '➕ Tambah Contestant'])
-      list.push(['backup', '💾 Backup & Cloud'])
-    }
-    return list
-  }, [isAdmin])
+  const videoPreviewType = parseYouTubeEmbedUrl(videoForm.videoUrl)
+    ? 'Embed YouTube siap diputar'
+    : isDirectVideoUrl(videoForm.videoUrl)
+      ? 'File video langsung siap diputar'
+      : 'Belum ada tautan video (menggunakan slot awal)'
+
+  const progressPct = Math.min(100, Math.round((new Set(filledDates).size / PKL_TOTAL_DAYS) * 100))
 
   return (
-    <section
-      className="fixed inset-0 z-[90] overflow-auto bg-canvas pb-16 pt-5"
-      aria-label="Dashboard kegiatan magang"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dashboard-title"
+      data-lenis-prevent
+      className="fixed inset-0 z-[100] overflow-y-auto bg-[var(--bg-canvas)]"
     >
-      <div className="mx-auto w-full max-w-[1280px] px-5">
-        {/* Top Navbar in Dashboard */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-line pb-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="wide flex items-center gap-2 text-[19px]">
-              <span className="grid h-[32px] w-[32px] shrink-0 place-items-center bg-brand [clip-path:polygon(0_0,100%_0,100%_calc(100%-6px),calc(100%-6px)_100%,0_100%)]">
-                <Tri size={22} />
-              </span>
-              <span>DASHBOARD MAGANG</span>
+      {/* Header sticky Dashboard */}
+      <div className="sticky top-0 z-10 border-b border-[var(--border-rule)] bg-[var(--bg-header)] backdrop-blur-sm">
+        <div className="editorial-container flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div>
+            <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--brand-crimson)]">
+              Dashboard Pengelolaan · {isAdmin ? 'Administrator' : `Siswa (${session?.name})`}
             </div>
-            <span
-              className="inline-flex items-center gap-1.5 border border-line bg-panel px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.04em]"
-              style={{ color: member.aura }}
-            >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: member.aura }}
-                aria-hidden="true"
-              />
-              {isAdmin ? 'Mode: Super Admin' : `Anggota: ${member.name}`}
-            </span>
-
-            {/* Status Koneksi Supabase */}
-            <div className="inline-flex items-center gap-1.5 border border-line bg-panel px-2.5 py-1 font-mono text-[11px]">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  isSyncing || syncStatus === 'syncing' || syncStatus === 'loading'
-                    ? 'animate-pulse bg-brand'
-                    : syncStatus === 'connected'
-                      ? 'bg-emerald-400'
-                      : 'bg-alert'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="text-zinc-300">
-                {isSyncing || syncStatus === 'syncing' || syncStatus === 'loading'
-                  ? 'Supabase: Menyinkronkan...'
-                  : syncStatus === 'connected'
-                    ? 'Supabase: Terhubung (Realtime)'
-                    : 'Supabase: Gangguan Koneksi'}
-              </span>
-            </div>
+            <h1 id="dashboard-title" className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+              Kelola Laporan Magang ({activeMember?.name})
+            </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isAdmin && (
-              <label className="field flex-row items-center gap-2 font-mono text-xs text-muted">
-                Pilih Anggota:
+            {isAdmin ? (
+              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <span className="font-mono">Anggota:</span>
                 <select
-                  className="input py-1.5 font-mono text-xs"
-                  value={effectiveMemberId}
-                  onChange={(e) => changeMember(e.target.value)}
+                  value={activeMember?.id || ''}
+                  onChange={(e) => onMemberChange(e.target.value)}
+                  className="field-input min-h-[38px] w-auto py-1 text-xs"
                 >
                   {data.members.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -1547,282 +658,287 @@ export default function Dashboard({
                   ))}
                 </select>
               </label>
-            )}
+            ) : null}
 
-            <button className="btn btn-g" onClick={onClose} title="Lihat di arena">
-              👁 Lihat di Arena
+            <button type="button" onClick={onLogout} className="btn-ghost-sm text-xs">
+              Keluar Akun
             </button>
-            <button className="btn btn-r" onClick={onLogout} title="Keluar dari akun">
-              Keluar
+            <button type="button" onClick={onClose} className="btn-primary text-xs">
+              <CloseIcon size={15} />
+              <span>Kembali ke Laporan</span>
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Member Header & Summary Card */}
-        <div className="panel mb-6 border-l-4" style={{ borderLeftColor: member.aura }}>
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="font-mono text-xs uppercase tracking-[0.05em] text-muted">
-                {member.division} // {member.build} BUILD
-              </div>
-              <h1 className="disp text-[clamp(28px,4vw,44px)] text-white">
-                Dashboard Kegiatan:{' '}
-                <span style={{ color: member.aura }}>{member.name}</span>
-              </h1>
-              <p className="mt-1 font-mono text-sm text-zinc-300">
-                {member.role} · Tambah &amp; ganti isi jurnal dan featured project magang
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 min-[640px]:grid-cols-4">
-              <div className="border border-line bg-sub px-3 py-2 text-center">
-                <span className="disp block text-2xl text-white">{stats.total}</span>
-                <span className="font-mono text-[10px] uppercase text-muted">Total Kegiatan</span>
-              </div>
-              <div className="border border-line bg-sub px-3 py-2 text-center">
-                <span className="disp block text-2xl text-emerald-400">{stats.selesai}</span>
-                <span className="font-mono text-[10px] uppercase text-muted">Selesai</span>
-              </div>
-              <div className="border border-line bg-sub px-3 py-2 text-center">
-                <span className="disp block text-2xl text-brand">{stats.proses}</span>
-                <span className="font-mono text-[10px] uppercase text-muted">Dalam Proses</span>
-              </div>
-              <div className="border border-line bg-sub px-3 py-2 text-center">
-                <span className="disp block text-2xl text-sky-400">{stats.totalProj}</span>
-                <span className="font-mono text-[10px] uppercase text-muted">Project Output</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="mb-6 flex flex-wrap gap-2 border-b border-line pb-3">
-          {tabs.map(([key, label]) => (
-            <button
-              key={key}
-              className={`chip ${tab === key ? 'chip-on' : ''}`}
-              onClick={() => changeTab(key)}
+      <div className="editorial-container py-7 pb-16">
+        {/* Baris Status & Notifikasi */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--border-rule)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`status-pill ${
+                syncStatus === 'connected' ? 'status-done' : 'status-progress'
+              }`}
             >
-              {label}
+              {syncStatus === 'connected'
+                ? 'Supabase Realtime Aktif'
+                : syncStatus === 'loading' || isSyncing
+                  ? 'Menyinkronkan...'
+                  : 'Penyimpanan Lokal Aktif'}
+            </span>
+            {syncError ? <span className="text-[var(--text-muted)]">{syncError}</span> : null}
+          </div>
+          <span className="font-mono text-[11px] text-[var(--text-muted)]">
+            Periode: {PKL_RANGE_LABEL}
+          </span>
+        </div>
+
+        {notice ? (
+          <div
+            role="status"
+            className={`mb-5 flex items-center justify-between gap-3 rounded border px-4 py-3 text-xs font-medium ${
+              noticeTone === 'err'
+                ? 'border-[var(--brand-crimson)]/40 bg-[var(--brand-crimson-soft)] text-[var(--brand-crimson)]'
+                : 'border-[var(--brand-forest)]/40 bg-[var(--brand-forest-soft)] text-[var(--brand-forest)]'
+            }`}
+          >
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice('')}
+              className="font-mono underline"
+            >
+              Tutup
+            </button>
+          </div>
+        ) : null}
+
+        {/* Navigasi Tab Dashboard */}
+        <div role="tablist" aria-label="Menu dashboard" className="mb-7 flex flex-wrap gap-2">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              onClick={() => setTab(item.id)}
+              className={`filter-tab ${tab === item.id ? 'filter-tab-active' : ''}`}
+            >
+              {item.label}
             </button>
           ))}
         </div>
 
-        {/* Feedback / Alert Message */}
-        {feedback ? (
-          <div
-            className={`mb-4 border px-4 py-2.5 font-mono text-xs ${
-              feedback.type === 'error'
-                ? 'border-alert/50 bg-alert/10 text-red-200'
-                : 'border-brand/40 bg-brand/10 text-brand'
-            }`}
-            role={feedback.type === 'error' ? 'alert' : 'status'}
-          >
-            {feedback.type === 'error' ? '✕ ' : feedback.type === 'info' ? '… ' : '✓ '}
-            {feedback.text}
-          </div>
-        ) : null}
-
-        {syncError && feedback?.type !== 'error' ? (
-          <div
-            className="mb-4 flex flex-wrap items-center justify-between gap-3 border border-alert/40 bg-alert/10 px-4 py-2.5 font-mono text-xs text-red-200"
-            role="alert"
-          >
-            <span>Supabase: {syncError}</span>
-            <button
-              type="button"
-              className="btn btn-g px-3 py-1 text-xs"
-              disabled={isSyncing}
-              onClick={handleRefreshSupabase}
+        {/* ================= TAB 1: JURNAL HARIAN ================= */}
+        {tab === 'journals' ? (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <form
+              onSubmit={handleSaveJournal('stay')}
+              className="surface-card space-y-4 p-5 lg:col-span-5"
             >
-              Muat Ulang
-            </button>
-          </div>
-        ) : null}
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--border-rule)] pb-3">
+                <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  {editingJournal ? 'Sunting Entri Jurnal' : 'Tambah Jurnal Harian'}
+                </h2>
+                <span className="font-mono text-xs text-[var(--brand-crimson)]">
+                  Hari ke-{pklDayNumber(jForm.date) || '-'}
+                </span>
+              </div>
 
-        {/* Tab Content: Jurnal Kegiatan */}
-        {tab === 'journal' ? (
-          <div>
-            <ProgressPanel progress={pklProgress} onJump={jumpToJournalDate} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="field-label">
+                  <span>Tanggal ({fmtDay(jForm.date)})</span>
+                  <input
+                    type="date"
+                    required
+                    value={jForm.date}
+                    onChange={(e) => setJForm((f) => ({ ...f, date: e.target.value }))}
+                    className="field-input"
+                  />
+                </label>
 
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className={`chip ${jMode === 'quick' ? 'chip-on' : ''}`}
-                onClick={() => setJMode('quick')}
-                aria-pressed={jMode === 'quick'}
-              >
-                ⚡ Catat Cepat
-              </button>
-              <button
-                type="button"
-                className={`chip ${jMode === 'batch' ? 'chip-on' : ''} disabled:cursor-not-allowed disabled:opacity-40`}
-                onClick={() => {
-                  setEditJ(null)
-                  setJMode('batch')
-                }}
-                disabled={!batchDates.length}
-                aria-pressed={jMode === 'batch'}
-              >
-                📅 Isi Seminggu
-              </button>
-              <span className="font-mono text-[11px] text-muted">
-                {batchDates.length
-                  ? 'Catat satu per satu, atau borongan 5 hari kosong sekaligus.'
-                  : 'Semua hari kerja sudah terisi.'}
-              </span>
-            </div>
+                <label className="field-label">
+                  <span>Kategori</span>
+                  <select
+                    value={jForm.category}
+                    onChange={(e) => setJForm((f) => ({ ...f, category: e.target.value }))}
+                    className="field-input"
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
-            {jMode === 'batch' && batchDates.length ? (
-              <WeekBatchForm
-                key={batchDates.join('|')}
-                dates={batchDates}
-                onSubmit={saveWeek}
-                onCancel={() => setJMode('quick')}
-                lastCategory={lastJournal?.category}
-              />
-            ) : (
-              <JournalForm
-                key={`${effectiveMemberId}-${editJ ?? 'new'}`}
-                editing={editingJournal}
-                onSubmit={saveJournal}
-                onCancel={() => setEditJ(null)}
-                initialDate={initialJournalDate}
-                jumpToken={jump?.token}
-                filledDates={filledDates}
-                lastJournal={lastJournal}
-                draftKey={draftKey}
-              />
-            )}
+              <label className="field-label">
+                <span>Aktivitas (Judul Kegiatan)</span>
+                <input
+                  type="text"
+                  value={jForm.title}
+                  onChange={(e) => setJForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="Contoh: Implementasi halaman Biodata Instansi"
+                  className="field-input"
+                />
+              </label>
 
-            {/* List & Filter Section */}
-            <div className="panel mt-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-                <div>
-                  <h3 className="disp text-[22px] text-white">
-                    Daftar Jurnal Kegiatan ({filteredJournals.length} dari {journals.length})
-                  </h3>
-                  <p className="font-mono text-xs text-muted">
-                    Klik tombol &quot;Ganti / Edit Isi&quot; pada salah satu kegiatan untuk mengubahnya.
-                  </p>
-                </div>
-                {!editingJournal && (
+              <label className="field-label">
+                <span>Deskripsi Kegiatan *</span>
+                <textarea
+                  rows="3"
+                  required
+                  value={jForm.desc}
+                  onChange={(e) => setJForm((f) => ({ ...f, desc: e.target.value }))}
+                  placeholder="Jelaskan rincian proses kerja yang dilakukan hari ini..."
+                  className="field-input min-h-[96px]"
+                />
+              </label>
+
+              <label className="field-label">
+                <span>Hasil / Output Kegiatan * (Wajib)</span>
+                <textarea
+                  rows="2"
+                  required
+                  value={jForm.result}
+                  onChange={(e) => setJForm((f) => ({ ...f, result: e.target.value }))}
+                  placeholder="Contoh: Halaman profil selesai dibangun dan lolos uji tampilan mobile."
+                  className="field-input min-h-[76px]"
+                />
+              </label>
+
+              <label className="field-label">
+                <span>Status</span>
+                <select
+                  value={jForm.status}
+                  onChange={(e) => setJForm((f) => ({ ...f, status: e.target.value }))}
+                  className="field-input"
+                >
+                  <option value="Selesai">Selesai</option>
+                  <option value="Berjalan">Berjalan</option>
+                  <option value="Revisi">Revisi</option>
+                </select>
+              </label>
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button type="submit" className="btn-primary text-xs">
+                  {editingJournal ? 'Simpan Perubahan' : 'Simpan Jurnal'}
+                </button>
+                {!editingJournal ? (
                   <button
-                    className="btn btn-y text-xs"
+                    type="button"
+                    onClick={handleSaveJournal('next')}
+                    className="btn-outline text-xs"
+                  >
+                    Simpan &amp; Lanjut Tanggal Kosong
+                  </button>
+                ) : (
+                  <button
                     type="button"
                     onClick={() => {
-                      setEditJ(null)
-                      setJMode('quick')
-                      document.getElementById('journal-form')?.scrollIntoView({ behavior: 'smooth' })
+                      setEditingJournal(null)
+                      setJForm((f) => ({ ...f, title: '', desc: '', result: '' }))
                     }}
+                    className="btn-outline text-xs"
                   >
-                    + Tambah Kegiatan Baru
+                    Batal Edit
                   </button>
                 )}
               </div>
+            </form>
 
-              {/* Filter and Search Bar */}
-              <div className="mb-4 grid gap-2.5 min-[760px]:grid-cols-12">
-                <div className="min-[760px]:col-span-6">
-                  <input
-                    className="input font-mono text-xs"
-                    type="search"
-                    placeholder="Cari kegiatan (judul, kategori, deskripsi)..."
-                    value={jSearch}
-                    onChange={(e) => setJSearch(e.target.value)}
+            {/* Daftar Jurnal Milik Anggota */}
+            <div className="space-y-4 lg:col-span-7">
+              <div className="surface-card p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    Progres Hari Kerja ({activeMember?.name})
+                  </span>
+                  <span className="font-mono text-[var(--brand-forest)]">
+                    {new Set(filledDates).size} / {PKL_TOTAL_DAYS} hari ({progressPct}%)
+                  </span>
+                </div>
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-[2px] bg-[var(--bg-subtle)]">
+                  <div
+                    className="h-full bg-[#1f5c42]"
+                    style={{ width: `${progressPct}%` }}
                   />
                 </div>
-                <div className="min-[760px]:col-span-3">
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <input
+                    type="search"
+                    value={jSearch}
+                    onChange={(e) => setJSearch(e.target.value)}
+                    placeholder="Cari jurnal anggota ini..."
+                    aria-label="Cari jurnal di dashboard"
+                    className="field-input min-w-[200px] flex-1"
+                  />
                   <select
-                    className="input font-mono text-xs"
                     value={jMonth}
                     onChange={(e) => setJMonth(Number(e.target.value))}
+                    aria-label="Filter bulan di dashboard"
+                    className="field-input w-auto"
                   >
-                    <option value={0}>Semua Periode Bulan</option>
-                    <option value={1}>Bulan 1 (Oktober 2026)</option>
-                    <option value={2}>Bulan 2 (November 2026)</option>
-                  </select>
-                </div>
-                <div className="min-[760px]:col-span-3">
-                  <select
-                    className="input font-mono text-xs"
-                    value={jStatus}
-                    onChange={(e) => setJStatus(e.target.value)}
-                  >
-                    <option value="">Semua Status</option>
-                    <option value="Selesai">Selesai</option>
-                    <option value="Berjalan">Berjalan</option>
-                    <option value="Revisi">Revisi</option>
+                    <option value={0}>Semua Bulan</option>
+                    <option value={1}>Oktober 2026</option>
+                    <option value={2}>November 2026</option>
                   </select>
                 </div>
               </div>
 
-              {/* Items List */}
-              <div className="space-y-3">
-                {filteredJournals.map((journal) => (
-                  <div
-                    key={journal.id}
-                    className={`border p-4 transition-colors ${
-                      editJ === journal.id
-                        ? 'border-brand bg-[#1c1b12]'
-                        : 'border-line bg-sub hover:border-zinc-700'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-2.5">
+                {filteredDashboardJournals.length ? (
+                  filteredDashboardJournals.map((j) => (
+                    <div
+                      key={j.id}
+                      className="surface-card flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-start"
+                    >
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs text-brand">
-                            {fmtDate(journal.date)}
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                          <span className="font-semibold text-[var(--brand-crimson)]">
+                            {fmtDay(j.date)}, {fmtDateOnly(j.date)}
                           </span>
-                          <span className="tag">
-                            {journal.month ? `Bulan ${journal.month}` : 'Kegiatan'}
-                          </span>
-                          <span className="tag">{journal.category}</span>
-                          <span
-                            className="inline-flex items-center gap-1 font-mono text-[11px]"
-                            style={{ color: STATUS_COLORS[journal.status] || '#a1a1aa' }}
-                          >
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: STATUS_COLORS[journal.status] || '#a1a1aa' }}
-                            />
-                            {journal.status}
-                          </span>
+                          <span className="status-pill status-neutral">{j.category}</span>
+                          {j.isDraft ? (
+                            <span className="status-pill status-progress">Draf</span>
+                          ) : null}
                         </div>
-
-                        <h4 className="disp mt-1 text-[20px] text-white">{journal.title}</h4>
-                        <p className="mt-1 text-sm leading-relaxed text-zinc-300">{journal.desc}</p>
-
-                        {journal.photo && journal.photo !== 'none' && (
-                          <div className="mt-2.5 max-w-[260px] border border-line">
-                            <Photo kind={journal.photo} />
-                          </div>
-                        )}
+                        <div className="mt-1 font-serif text-base font-semibold text-[var(--text-primary)]">
+                          {j.title}
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--text-secondary)]">{j.desc}</p>
+                        <p className="mt-1 text-xs font-medium text-[var(--brand-forest)]">
+                          Hasil: {j.result}
+                        </p>
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap gap-2">
+                      <div className="flex shrink-0 gap-2">
                         <button
-                          className="btn btn-y px-3 py-1.5 text-xs"
-                          onClick={() => startEditJournal(journal.id)}
+                          type="button"
+                          onClick={() => startEditJournal(j)}
+                          className="btn-ghost-sm text-xs"
                         >
-                          ✏️ Ganti / Edit Isi
+                          Sunting
                         </button>
                         <button
-                          className={`btn ${
-                            arm === journal.id ? 'btn-r' : 'btn-g'
-                          } px-3 py-1.5 text-xs`}
-                          onClick={() => removeJournal(journal.id)}
+                          type="button"
+                          onClick={() => handleDeleteJournal(j.id)}
+                          className={`btn-ghost-sm text-xs ${
+                            armedDeleteJournal === j.id
+                              ? 'border-[#8f181b] bg-[#8f181b] text-white'
+                              : 'text-[var(--brand-crimson)]'
+                          }`}
                         >
-                          {arm === journal.id ? 'Yakin Hapus?' : 'Hapus'}
+                          {armedDeleteJournal === j.id ? 'Konfirmasi Hapus' : 'Hapus'}
                         </button>
                       </div>
                     </div>
-                  </div>
-                ))}
-
-                {!filteredJournals.length && (
-                  <div className="border border-dashed border-line p-8 text-center font-mono text-sm text-muted">
-                    Tidak ada kegiatan magang yang cocok dengan filter.
+                  ))
+                ) : (
+                  <div className="surface-card p-8 text-center font-mono text-xs text-[var(--text-muted)]">
+                    Belum ada entri jurnal pada filter ini.
                   </div>
                 )}
               </div>
@@ -1830,139 +946,840 @@ export default function Dashboard({
           </div>
         ) : null}
 
-        {/* Tab Content: Featured Project */}
-        {tab === 'project' ? (
-          <div>
-            <ProjectForm
-              key={`${effectiveMemberId}-${editP ?? 'new'}`}
-              editing={editingProject}
-              onSubmit={saveProject}
-              onCancel={() => setEditP(null)}
-            />
+        {/* ================= TAB 2: BIODATA INSTANSI ================= */}
+        {tab === 'company' ? (
+          <form onSubmit={handleSaveCompany} className="surface-card space-y-5 p-6">
+            <div className="border-b border-[var(--border-rule)] pb-3">
+              <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
+                Sunting Biodata Perusahaan / Instansi (Menu 1)
+              </h2>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Lengkapi nama pembimbing industri, jabatan, atau unggah logo resmi instansi.
+              </p>
+            </div>
 
-            <div className="panel mt-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-                <div>
-                  <h3 className="disp text-[22px] text-white">
-                    Featured Project Milik {member.name} ({projects.length})
-                  </h3>
-                  <p className="font-mono text-xs text-muted">
-                    Output utama, hasil kerja, dan portofolio kegiatan magang.
-                  </p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="field-label">
+                <span>Nama Lengkap Instansi / Perusahaan</span>
+                <input
+                  className="field-input"
+                  value={companyForm.name}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, name: e.target.value }))}
+                />
+              </label>
+              <label className="field-label">
+                <span>Instansi Induk / Kementerian</span>
+                <input
+                  className="field-input"
+                  value={companyForm.parentInstitution}
+                  onChange={(e) =>
+                    setCompanyForm((c) => ({ ...c, parentInstitution: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field-label">
+                <span>Nama Pembimbing Industri *</span>
+                <input
+                  className="field-input"
+                  value={companyForm.supervisorName}
+                  onChange={(e) =>
+                    setCompanyForm((c) => ({ ...c, supervisorName: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field-label">
+                <span>Jabatan Pembimbing Industri *</span>
+                <input
+                  className="field-input"
+                  value={companyForm.supervisorTitle}
+                  onChange={(e) =>
+                    setCompanyForm((c) => ({ ...c, supervisorTitle: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field-label">
+                <span>Unit Kerja Pembimbing</span>
+                <input
+                  className="field-input"
+                  value={companyForm.supervisorUnit || ''}
+                  onChange={(e) =>
+                    setCompanyForm((c) => ({ ...c, supervisorUnit: e.target.value }))
+                  }
+                />
+              </label>
+              <label className="field-label">
+                <span>Telepon / Kontak Instansi</span>
+                <input
+                  className="field-input"
+                  value={companyForm.phone}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, phone: e.target.value }))}
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                <span>Alamat Lengkap Instansi</span>
+                <input
+                  className="field-input"
+                  value={companyForm.address}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, address: e.target.value }))}
+                />
+              </label>
+              <label className="field-label">
+                <span>Website Resmi</span>
+                <input
+                  type="url"
+                  className="field-input"
+                  value={companyForm.website}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, website: e.target.value }))}
+                />
+              </label>
+              <label className="field-label">
+                <span>Logo Instansi (URL atau Unggah File)</span>
+                <div className="flex gap-2">
+                  <input
+                    className="field-input flex-1"
+                    placeholder="https://... atau unggah file di samping"
+                    value={companyForm.logoUrl || ''}
+                    onChange={(e) => setCompanyForm((c) => ({ ...c, logoUrl: e.target.value }))}
+                  />
+                  <label className="btn-outline shrink-0 text-xs">
+                    Unggah
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleLogoUpload}
+                      className="sr-only"
+                    />
+                  </label>
                 </div>
-                {!editingProject && (
-                  <button
-                    className="btn btn-y text-xs"
-                    type="button"
-                    onClick={() => {
-                      setEditP(null)
-                      document.getElementById('project-form')?.scrollIntoView({ behavior: 'smooth' })
-                    }}
-                  >
-                    + Tambah Project Baru
-                  </button>
-                )}
+              </label>
+              <div className="field-label md:col-span-2">
+                <span>
+                  Foto Background Hero Tim (Opsional · kosongkan untuk 4 foto tim bawaan)
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    aria-label="URL foto background Hero tim"
+                    className="field-input min-w-[220px] flex-1"
+                    placeholder="Kosongkan untuk 4 foto tim bawaan, atau tempel URL / unggah foto"
+                    value={companyForm.heroPhotoUrl || ''}
+                    onChange={(e) =>
+                      setCompanyForm((c) => ({ ...c, heroPhotoUrl: e.target.value }))
+                    }
+                  />
+                  <label className="btn-outline shrink-0 text-xs">
+                    Unggah Foto Landscape
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleHeroPhotoUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  {companyForm.heroPhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setCompanyForm((c) => ({ ...c, heroPhotoUrl: '' }))}
+                      className="btn-ghost-sm shrink-0 text-xs"
+                    >
+                      Pakai 4 Foto Bawaan
+                    </button>
+                  ) : null}
+                </div>
+                <div className="mt-2 overflow-hidden rounded border border-[var(--border-rule)] bg-[var(--bg-subtle)]">
+                  <img
+                    src={companyForm.heroPhotoUrl || '/hero/fotosatu.jpg'}
+                    alt="Pratinjau background foto landscape Hero"
+                    width="800"
+                    height="450"
+                    decoding="async"
+                    className="aspect-[16/9] max-h-48 w-full object-cover"
+                  />
+                </div>
+              </div>
+              <label className="field-label md:col-span-2">
+                <span>Bidang Usaha / Sektor</span>
+                <textarea
+                  rows="2"
+                  className="field-input min-h-[74px]"
+                  value={companyForm.sector}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, sector: e.target.value }))}
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                <span>Sejarah Singkat</span>
+                <textarea
+                  rows="4"
+                  className="field-input min-h-[110px]"
+                  value={companyForm.history}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, history: e.target.value }))}
+                />
+              </label>
+              <label className="field-label md:col-span-2">
+                <span>Visi Instansi</span>
+                <textarea
+                  rows="2"
+                  className="field-input min-h-[74px]"
+                  value={companyForm.vision}
+                  onChange={(e) => setCompanyForm((c) => ({ ...c, vision: e.target.value }))}
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end border-t border-[var(--border-rule)] pt-4">
+              <button type="submit" className="btn-primary text-xs">
+                Simpan Biodata Instansi
+              </button>
+            </div>
+          </form>
+        ) : null}
+
+        {/* ================= TAB 3: DOKUMENTASI FOTO & VIDEO ================= */}
+        {tab === 'docs' ? (
+          <div className="space-y-8">
+            {/* Form Video Dokumentasi */}
+            <form onSubmit={handleSaveVideo} className="surface-card space-y-4 p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-rule)] pb-3">
+                <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  Video Dokumentasi (Minimal 1 Video)
+                </h2>
+                <span className="status-pill status-neutral">{videoPreviewType}</span>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                {projects.map((project) => (
-                  <div
-                    key={project.id}
-                    className={`border p-4 transition-colors ${
-                      editP === project.id
-                        ? 'border-brand bg-[#1c1b12]'
-                        : 'border-line bg-sub hover:border-zinc-700'
-                    }`}
+                <label className="field-label">
+                  <span>Judul Video</span>
+                  <input
+                    className="field-input"
+                    value={videoForm.title}
+                    onChange={(e) => setVideoForm((v) => ({ ...v, title: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Tautan YouTube atau Path File MP4/WebM</span>
+                  <input
+                    className="field-input"
+                    placeholder="Contoh: https://youtu.be/xxxxx atau /video/magang.mp4"
+                    value={videoForm.videoUrl}
+                    onChange={(e) => setVideoForm((v) => ({ ...v, videoUrl: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Kategori</span>
+                  <select
+                    className="field-input"
+                    value={videoForm.category}
+                    onChange={(e) => setVideoForm((v) => ({ ...v, category: e.target.value }))}
                   >
-                    <div className="mb-3 overflow-hidden border border-line bg-[#0c0e14]">
-                      <Mockup kind={project.mock} />
-                    </div>
+                    {DOC_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field-label">
+                  <span>Tanggal</span>
+                  <input
+                    type="date"
+                    className="field-input"
+                    value={videoForm.date}
+                    onChange={(e) => setVideoForm((v) => ({ ...v, date: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label md:col-span-2">
+                  <span>Keterangan / Caption Video</span>
+                  <textarea
+                    rows="2"
+                    className="field-input min-h-[74px]"
+                    value={videoForm.caption}
+                    onChange={(e) => setVideoForm((v) => ({ ...v, caption: e.target.value }))}
+                  />
+                </label>
+              </div>
+              <button type="submit" className="btn-primary text-xs">
+                Simpan Video Dokumentasi
+              </button>
+            </form>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-block bg-brand px-2 py-0.5 font-mono text-xs font-semibold text-black">
-                        {project.metric}
-                      </span>
-                      <span className="font-mono text-[10px] uppercase text-muted">
-                        Visual: {project.mock}
-                      </span>
-                    </div>
+            {/* Form + Daftar Galeri Foto */}
+            <div className="grid gap-6 lg:grid-cols-12">
+              <form
+                onSubmit={handleSavePhoto}
+                className="surface-card space-y-4 p-5 lg:col-span-5"
+              >
+                <h2 className="border-b border-[var(--border-rule)] pb-3 font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  {editingPhotoId ? 'Sunting Foto Dokumentasi' : 'Tambah Foto Baru'}
+                </h2>
 
-                    <h4 className="disp mb-1.5 mt-2 text-[22px] text-white">{project.title}</h4>
-                    <p className="text-sm leading-relaxed text-zinc-300">{project.desc}</p>
+                <label className="field-label">
+                  <span>Judul Foto *</span>
+                  <input
+                    required
+                    className="field-input"
+                    value={photoForm.title}
+                    onChange={(e) => setPhotoForm((p) => ({ ...p, title: e.target.value }))}
+                  />
+                </label>
 
-                    <div className="mt-2.5 flex flex-wrap gap-1">
-                      {(project.tags || []).map((tag) => (
-                        <span key={tag} className="tag">
-                          {tag}
-                        </span>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="field-label">
+                    <span>Kategori</span>
+                    <select
+                      className="field-input"
+                      value={photoForm.category}
+                      onChange={(e) => setPhotoForm((p) => ({ ...p, category: e.target.value }))}
+                    >
+                      {DOC_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
                       ))}
-                    </div>
+                    </select>
+                  </label>
 
-                    <div className="mt-4 flex gap-2 border-t border-line pt-3">
+                  <label className="field-label">
+                    <span>Tanggal</span>
+                    <input
+                      type="date"
+                      className="field-input"
+                      value={photoForm.date}
+                      onChange={(e) => setPhotoForm((p) => ({ ...p, date: e.target.value }))}
+                    />
+                  </label>
+                </div>
+
+                <label className="field-label">
+                  <span>Sumber Foto (Unggah dari Laptop atau Tempel URL)</span>
+                  <div className="flex gap-2">
+                    <input
+                      className="field-input flex-1"
+                      placeholder="/foto/kegiatan-1.jpg atau https://..."
+                      value={photoForm.imageUrl}
+                      onChange={(e) => setPhotoForm((p) => ({ ...p, imageUrl: e.target.value }))}
+                    />
+                    <label className="btn-outline shrink-0 text-xs">
+                      Pilih File
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </label>
+
+                {photoForm.imageUrl ? (
+                  <img
+                    src={photoForm.imageUrl}
+                    alt="Pratinjau foto"
+                    width="400"
+                    height="300"
+                    className="aspect-[4/3] w-full rounded border border-[var(--border-rule)] object-cover"
+                  />
+                ) : null}
+
+                <label className="field-label">
+                  <span>Caption / Keterangan Foto *</span>
+                  <textarea
+                    rows="3"
+                    required
+                    className="field-input min-h-[84px]"
+                    value={photoForm.caption}
+                    onChange={(e) => setPhotoForm((p) => ({ ...p, caption: e.target.value }))}
+                  />
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <button type="submit" className="btn-primary text-xs">
+                    {editingPhotoId ? 'Simpan Perubahan Foto' : 'Tambahkan ke Galeri'}
+                  </button>
+                  {editingPhotoId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPhotoId(null)
+                        setPhotoForm({
+                          title: '',
+                          caption: '',
+                          category: DOC_CATEGORIES[0],
+                          date: '2026-10-15',
+                          memberId: activeMember?.id || 'ahmad',
+                          imageUrl: '',
+                        })
+                      }}
+                      className="btn-outline text-xs"
+                    >
+                      Batal
+                    </button>
+                  ) : null}
+                </div>
+              </form>
+
+              <div className="space-y-2.5 lg:col-span-7">
+                {(data.documentations.photos || []).map((photo, idx) => (
+                  <div
+                    key={photo.id}
+                    className="surface-card flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                        <span className="font-semibold text-[var(--brand-crimson)]">
+                          #{pad(idx + 1)} · {photo.category}
+                        </span>
+                        <span className="text-[var(--text-muted)]">{fmtDateOnly(photo.date)}</span>
+                        {!photo.imageUrl ? (
+                          <span className="status-pill status-progress">Belum Ada File Foto</span>
+                        ) : (
+                          <span className="status-pill status-done">Foto Terpasang</span>
+                        )}
+                      </div>
+                      <div className="mt-1 font-serif text-base font-semibold text-[var(--text-primary)]">
+                        {photo.title}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
+                        {photo.caption}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-2">
                       <button
-                        className="btn btn-y px-3 py-1.5 text-xs"
-                        onClick={() => startEditProject(project.id)}
+                        type="button"
+                        onClick={() => startEditPhoto(photo)}
+                        className="btn-ghost-sm text-xs"
                       >
-                        ✏️ Ganti / Edit Isi
+                        Sunting / Unggah
                       </button>
                       <button
-                        className={`btn ${
-                          arm === project.id ? 'btn-r' : 'btn-g'
-                        } px-3 py-1.5 text-xs`}
-                        onClick={() => removeProject(project.id)}
+                        type="button"
+                        onClick={() => handleDeletePhoto(photo.id)}
+                        className={`btn-ghost-sm text-xs ${
+                          armedDeletePhoto === photo.id
+                            ? 'border-[#8f181b] bg-[#8f181b] text-white'
+                            : 'text-[var(--brand-crimson)]'
+                        }`}
                       >
-                        {arm === project.id ? 'Yakin Hapus?' : 'Hapus'}
+                        {armedDeletePhoto === photo.id ? 'Konfirmasi' : 'Hapus'}
                       </button>
                     </div>
                   </div>
                 ))}
-
-                {!projects.length && (
-                  <div className="col-span-2 border border-dashed border-line p-8 text-center font-mono text-sm text-muted">
-                    Belum ada featured project untuk anggota ini.
-                  </div>
-                )}
               </div>
             </div>
           </div>
         ) : null}
 
-        {/* Tab Content: Profil & Akun */}
-        {tab === 'profile' ? (
-          <ProfileForm
-            key={member.id}
-            member={member}
-            onSave={saveProfile}
-            onChangePassword={changePassword}
-            onRemove={removeMember}
-            removeArmed={arm === `m:${effectiveMemberId}`}
-            isAdmin={isAdmin}
-          />
+        {/* ================= TAB 4: PROFIL SISWA & PROYEK ================= */}
+        {tab === 'profile' && profileForm ? (
+          <div className="space-y-8">
+            <form onSubmit={handleSaveProfile} className="surface-card space-y-4 p-6">
+              <h2 className="border-b border-[var(--border-rule)] pb-3 font-serif text-2xl font-semibold text-[var(--text-primary)]">
+                Biodata &amp; Portofolio Siswa ({activeMember?.name})
+              </h2>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="field-label">
+                  <span>Nama Lengkap</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.fullName}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Nama Panggilan</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.name}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>NIS (Opsional)</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.nis}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, nis: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Kelas</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.studentClass}
+                    onChange={(e) =>
+                      setProfileForm((p) => ({ ...p, studentClass: e.target.value }))
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Jurusan</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.major}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, major: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Nama Sekolah</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.school}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, school: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Peran / Role</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.role}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, role: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Divisi Kerja</span>
+                  <input
+                    className="field-input"
+                    value={profileForm.division}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, division: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label md:col-span-2">
+                  <span>Foto Profil (Unggah Foto Asli atau URL)</span>
+                  <div className="flex gap-2">
+                    <input
+                      className="field-input flex-1"
+                      value={profileForm.photoUrl}
+                      onChange={(e) => setProfileForm((p) => ({ ...p, photoUrl: e.target.value }))}
+                    />
+                    <label className="btn-outline shrink-0 text-xs">
+                      Unggah Foto
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleProfilePhotoUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                </label>
+                <label className="field-label md:col-span-2">
+                  <span>Ringkasan Peran (Bio)</span>
+                  <textarea
+                    rows="2"
+                    className="field-input min-h-[74px]"
+                    value={profileForm.bio}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, bio: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Bidang Kompetensi Dikuasai (1 baris per item)</span>
+                  <textarea
+                    rows="4"
+                    className="field-input min-h-[110px]"
+                    value={profileForm.competenciesText}
+                    onChange={(e) =>
+                      setProfileForm((p) => ({ ...p, competenciesText: e.target.value }))
+                    }
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Software / Tools Digunakan (pisahkan dengan koma)</span>
+                  <textarea
+                    rows="4"
+                    className="field-input min-h-[110px]"
+                    value={profileForm.toolsText}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, toolsText: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label md:col-span-2">
+                  <span>Pengalaman &amp; Keterampilan Selama Magang</span>
+                  <textarea
+                    rows="3"
+                    className="field-input min-h-[88px]"
+                    value={profileForm.experience}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, experience: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>URL GitHub (Opsional)</span>
+                  <input
+                    type="url"
+                    placeholder="https://github.com/username"
+                    className="field-input"
+                    value={profileForm.github}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, github: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>URL LinkedIn (Opsional)</span>
+                  <input
+                    type="url"
+                    placeholder="https://linkedin.com/in/username"
+                    className="field-input"
+                    value={profileForm.linkedin}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, linkedin: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label md:col-span-2">
+                  <span>Email Profesional (Opsional)</span>
+                  <input
+                    type="email"
+                    placeholder="nama@email.com"
+                    className="field-input"
+                    value={profileForm.email}
+                    onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              <button type="submit" className="btn-primary text-xs">
+                Simpan Profil Siswa
+              </button>
+            </form>
+
+            {/* Proyek Anggota & Ganti Password */}
+            <div className="grid gap-6 lg:grid-cols-12">
+              <form
+                onSubmit={handleSaveProject}
+                className="surface-card space-y-3.5 p-5 lg:col-span-7"
+              >
+                <h3 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  {editingProject ? 'Sunting Proyek' : 'Tambah Proyek / Hasil Kerja'}
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="field-label">
+                    <span>Judul Proyek</span>
+                    <input
+                      required
+                      className="field-input"
+                      value={projForm.title}
+                      onChange={(e) => setProjForm((p) => ({ ...p, title: e.target.value }))}
+                    />
+                  </label>
+                  <label className="field-label">
+                    <span>Ringkasan Capaian</span>
+                    <input
+                      className="field-input"
+                      placeholder="Contoh: 4 Menu · Responsif"
+                      value={projForm.metric}
+                      onChange={(e) => setProjForm((p) => ({ ...p, metric: e.target.value }))}
+                    />
+                  </label>
+                </div>
+                <label className="field-label">
+                  <span>Deskripsi Proyek</span>
+                  <textarea
+                    rows="2"
+                    className="field-input min-h-[72px]"
+                    value={projForm.desc}
+                    onChange={(e) => setProjForm((p) => ({ ...p, desc: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Teknologi / Tag (pisahkan koma)</span>
+                  <input
+                    className="field-input"
+                    placeholder="HTML5, CSS3, JavaScript, React"
+                    value={projForm.tags}
+                    onChange={(e) => setProjForm((p) => ({ ...p, tags: e.target.value }))}
+                  />
+                </label>
+                <div className="flex gap-2">
+                  <button type="submit" className="btn-primary text-xs">
+                    Simpan Proyek
+                  </button>
+                  {editingProject ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingProject(null)
+                        setProjForm({ title: '', metric: '', desc: '', tags: '' })
+                      }}
+                      className="btn-outline text-xs"
+                    >
+                      Batal
+                    </button>
+                  ) : null}
+                </div>
+
+                {memberProjects.length ? (
+                  <div className="space-y-2 border-t border-[var(--border-rule)] pt-4">
+                    {memberProjects.map((p) => (
+                      <div
+                        key={p.id}
+                        className="subtle-panel flex items-center justify-between gap-2 p-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-semibold text-[var(--text-primary)]">{p.title}</div>
+                          <div className="text-[var(--text-muted)]">{p.metric}</div>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProject(p)
+                              setProjForm({
+                                title: p.title,
+                                metric: p.metric,
+                                desc: p.desc,
+                                tags: (p.tags || []).join(', '),
+                              })
+                            }}
+                            className="btn-ghost-sm text-xs"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => api.deleteProject(p.id)}
+                            className="btn-ghost-sm text-xs text-[var(--brand-crimson)]"
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </form>
+
+              <form
+                onSubmit={handlePasswordChange}
+                className="surface-card space-y-4 p-5 lg:col-span-5"
+              >
+                <h3 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  Keamanan Akun
+                </h3>
+                <label className="field-label">
+                  <span>Password Baru untuk {activeMember?.name}</span>
+                  <input
+                    type="password"
+                    minLength={4}
+                    required
+                    placeholder="Minimal 4 karakter"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="field-input"
+                  />
+                </label>
+                <button type="submit" className="btn-outline text-xs">
+                  Perbarui Password
+                </button>
+              </form>
+            </div>
+          </div>
         ) : null}
 
-        {/* Tab Content: Tambah Contestant (Admin Only) */}
-        {tab === 'add' && isAdmin ? <AddForm key="add" onSubmit={addMember} /> : null}
+        {/* ================= TAB 5: CADANGAN & TIM ================= */}
+        {tab === 'system' ? (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="surface-card space-y-4 p-6 lg:col-span-7">
+              <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                Sinkronisasi &amp; Cadangan Data (Backup JSON)
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                Semua perubahan otomatis disimpan di penyimpanan lokal browser dan disinkronkan ke
+                Supabase bila terhubung. Gunakan ekspor JSON untuk menyimpan arsip lengkap.
+              </p>
 
-        {/* Tab Content: Backup JSON & Cloud (Admin Only) */}
-        {tab === 'backup' && isAdmin ? (
-          <BackupPanel
-            data={data}
-            onImport={importJson}
-            onClear={clearData}
-            setMsg={setMsg}
-            isSupabaseConfigured={isSupabaseConfigured}
-            syncStatus={syncStatus}
-            syncError={syncError}
-            isSyncing={isSyncing}
-            onRefreshSupabase={handleRefreshSupabase}
-          />
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={async () => {
+                    const res = await api.refresh()
+                    showMsg(
+                      res.success
+                        ? 'Sinkronisasi data selesai.'
+                        : res.error || 'Menggunakan data lokal.',
+                      res.success ? 'ok' : 'err',
+                    )
+                  }}
+                  className="btn-primary text-xs"
+                >
+                  {isSyncing ? 'Menyinkronkan...' : 'Sinkronisasi Ulang'}
+                </button>
+                <button type="button" onClick={handleExportJson} className="btn-outline text-xs">
+                  Ekspor Cadangan JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importRef.current?.click()}
+                  className="btn-outline text-xs"
+                >
+                  Impor JSON
+                </button>
+                <input
+                  ref={importRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportJson}
+                  className="sr-only"
+                />
+              </div>
+
+              <div className="border-t border-[var(--border-rule)] pt-4">
+                <div className="mb-2 font-mono text-xs text-[var(--text-muted)]">
+                  Pemulihan Template Awal:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await api.resetToSeed()
+                      if (res.success) showMsg('Data dipulihkan ke 24 draf awal Ditjen Kuathan.')
+                    }}
+                    className="btn-ghost-sm text-xs"
+                  >
+                    Pulihkan Template Awal (24 Jurnal + 10 Slot Foto)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {isAdmin ? (
+              <form
+                onSubmit={handleAddMember}
+                className="surface-card space-y-3.5 p-6 lg:col-span-5"
+              >
+                <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  Tambah Anggota Tim (Admin)
+                </h2>
+                <label className="field-label">
+                  <span>Nama Anggota</span>
+                  <input
+                    required
+                    className="field-input"
+                    value={newMemberForm.name}
+                    onChange={(e) => setNewMemberForm((f) => ({ ...f, name: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Peran / Role</span>
+                  <input
+                    className="field-input"
+                    placeholder="Contoh: Backend Developer"
+                    value={newMemberForm.role}
+                    onChange={(e) => setNewMemberForm((f) => ({ ...f, role: e.target.value }))}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>Divisi</span>
+                  <input
+                    className="field-input"
+                    placeholder="Contoh: Pengembangan Sistem"
+                    value={newMemberForm.division}
+                    onChange={(e) => setNewMemberForm((f) => ({ ...f, division: e.target.value }))}
+                  />
+                </label>
+                <button type="submit" className="btn-primary text-xs">
+                  Tambahkan Anggota
+                </button>
+              </form>
+            ) : null}
+          </div>
         ) : null}
-
-        <div className="mt-8 border-t border-line pt-4 font-mono text-[11px] text-muted">
-          PERKUMPULAN MANUSIA PINTER · {pad(data.members.length)} Contestant ·{' '}
-          {data.journals.length} Jurnal Tercatat · {data.projects.length} Project Output
-        </div>
       </div>
-    </section>
+    </div>
   )
 }

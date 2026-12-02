@@ -1,28 +1,40 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import Nav from './components/Nav'
+import Nav, { NAV_ITEMS } from './components/Nav'
 import Hero from './components/Hero'
-import Stage from './components/Stage'
-import Logbook from './components/Logbook'
+import CompanyProfile from './components/CompanyProfile'
+import DailyActivity from './components/DailyActivity'
+import DocumentationGallery from './components/DocumentationGallery'
+import StudentProfiles from './components/StudentProfiles'
+import Footer from './components/Footer'
+import BackToTop from './components/BackToTop'
 import Dashboard from './components/Dashboard'
 import LoginPage from './components/LoginPage'
-import LoadingScreen from './components/LoadingScreen'
-import Tri from './components/Tri'
 import { useData } from './lib/useData'
 import { getAuthSession, logout, saveSession } from './lib/auth'
-import { createSmoothScroller } from './lib/smoothScroll'
-import { byDate } from './lib/utils'
+import {
+  initSmoothScroll,
+  pauseSmoothScroll,
+  refreshScrollTriggers,
+  resumeSmoothScroll,
+  scrollToTarget,
+} from './lib/smoothScroll'
+
+const THEME_KEY = 'kuathan-theme'
+
+function getInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    if (saved === 'dark' || saved === 'light') return saved
+  } catch {
+    /* abaikan */
+  }
+  return 'light'
+}
 
 const prefersReduced = () =>
   typeof window !== 'undefined' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-const fallbackScrollToSection = (selector) => {
-  document.querySelector(selector)?.scrollIntoView({
-    behavior: prefersReduced() ? 'auto' : 'smooth',
-    block: 'start',
-  })
-}
 
 const squadPath = (id, view = '') => {
   const enc = encodeURIComponent(id)
@@ -32,26 +44,18 @@ const squadPath = (id, view = '') => {
 }
 
 export default function App({ defaultView = '' }) {
-  const { data, api, isLoading, isSyncing, syncStatus, syncError, isSupabaseConfigured } = useData()
+  const { data, api, isLoading, isSyncing, syncStatus, syncError } = useData()
   const { memberId, '*': sub = '' } = useParams()
   const navigate = useNavigate()
 
-  const [month, setMonth] = useState(0)
-  const [query, setQuery] = useState('')
+  const [theme, setTheme] = useState(getInitialTheme)
+  const [activeSection, setActiveSection] = useState('perusahaan')
   const [session, setSession] = useState(getAuthSession)
-  const [bootDone, setBootDone] = useState(() => !isLoading)
-  const scrollerRef = useRef(null)
-
-  const handleBootFinished = useCallback(() => {
-    setBootDone(true)
-  }, [])
+  const [dashboardTab, setDashboardTab] = useState('journals')
 
   const members = data.members
-
-  // Jika koneksi gagal (bukan loading & data kosong), lewati loading screen agar panel error langsung tampil
-  const showBootLoader = !bootDone && (isLoading || members.length > 0)
-
   const normalizedSub = sub.replace(/\/$/, '')
+
   const dashboardRequested =
     defaultView === 'dashboard' ||
     normalizedSub === 'admin' ||
@@ -65,28 +69,54 @@ export default function App({ defaultView = '' }) {
   const dashboardOpen = dashboardRequested && Boolean(session)
   const modalOpen = loginRequested || dashboardOpen
 
-  // If user is a member logged in and visited dashboard, default to their own account
   const defaultMember =
     session?.role === 'member'
       ? members.find((m) => m.id === session.memberId) ?? members[0]
       : members.find((m) => m.id === memberId) ?? members[0]
 
-  const member = members.find((m) => m.id === memberId) ?? defaultMember
-  const active = Math.max(
-    0,
-    members.findIndex((m) => m.id === member?.id),
-  )
+  const activeMember = members.find((m) => m.id === memberId) ?? defaultMember
 
-  const journals = useMemo(
-    () => data.journals.filter((journal) => journal.memberId === member?.id).sort(byDate),
-    [data.journals, member?.id],
-  )
-  const projects = useMemo(
-    () => data.projects.filter((project) => project.memberId === member?.id),
-    [data.projects, member?.id],
-  )
+  // Sinkronkan tema terang / gelap pada <html data-theme="...">
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme)
+    try {
+      localStorage.setItem(THEME_KEY, theme)
+    } catch {
+      /* abaikan */
+    }
+  }, [theme])
 
-  // Sinkronkan sesi member dengan data terbaru dari Supabase
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+  }, [])
+
+  // Active Navigation Scroll Spy (Fitur JS #8 + Poin Bonus)
+  useEffect(() => {
+    const ids = NAV_ITEMS.map((item) => item.id)
+    const updateActive = () => {
+      const offset = 150
+      let current = ids[0]
+      for (const id of ids) {
+        const el = document.getElementById(id)
+        if (!el) continue
+        const top = el.getBoundingClientRect().top
+        if (top <= offset) {
+          current = id
+        }
+      }
+      setActiveSection(current)
+    }
+
+    updateActive()
+    window.addEventListener('scroll', updateActive, { passive: true })
+    window.addEventListener('resize', updateActive, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', updateActive)
+      window.removeEventListener('resize', updateActive)
+    }
+  }, [])
+
+  // Sinkronkan sesi login dengan perubahan nama profil
   useEffect(() => {
     if (!session || session.role !== 'member' || !members.length) return
     const current = members.find((m) => m.id === session.memberId)
@@ -102,49 +132,73 @@ export default function App({ defaultView = '' }) {
     }
   }, [members, session])
 
-  const goMember = useCallback(
-    (id, view = '', replace = true) => {
+  // Inisialisasi smooth scrolling (Lenis + GSAP ScrollTrigger)
+  useEffect(() => {
+    const cleanup = initSmoothScroll()
+    return cleanup
+  }, [])
+
+  // Perbarui posisi ScrollTrigger setelah sinkronisasi data selesai
+  useEffect(() => {
+    refreshScrollTriggers()
+  }, [data.journals.length, data.documentations?.photos?.length, members.length])
+
+  // Kunci gulir background saat modal Dashboard / Login terbuka
+  useEffect(() => {
+    document.body.style.overflow = modalOpen ? 'hidden' : ''
+    if (modalOpen) pauseSmoothScroll()
+    else resumeSmoothScroll()
+    return () => {
+      document.body.style.overflow = ''
+      resumeSmoothScroll()
+    }
+  }, [modalOpen])
+
+  // Update judul dokumen halaman
+  useEffect(() => {
+    const inst = data.company?.shortName || 'Ditjen Kuathan Kemhan RI'
+    document.title = `Laporan Magang Industri | ${inst} - SMKN 20 Jakarta`
+  }, [data.company?.shortName])
+
+  const selectMember = useCallback(
+    (id, view = '') => {
       if (!id) return
-      navigate(squadPath(id, view), { replace })
+      navigate(squadPath(id, view), { replace: true })
     },
     [navigate],
   )
 
-  const select = useCallback(
-    (index) => {
-      const n = members.length
-      if (!n) return
-      const target = members[((index % n) + n) % n].id
-      goMember(target, dashboardRequested ? 'dashboard' : '')
-    },
-    [dashboardRequested, goMember, members],
-  )
-
   const closeOverlay = useCallback(() => {
     document.body.style.overflow = ''
-    navigate(squadPath(member?.id || members[0]?.id, ''), { replace: true })
-  }, [member?.id, members, navigate])
+    navigate(squadPath(activeMember?.id || members[0]?.id || 'ahmad', ''), { replace: true })
+  }, [activeMember?.id, members, navigate])
 
   const openLogin = useCallback(() => {
-    navigate(squadPath(member?.id || members[0]?.id, 'login'), { replace: true })
-  }, [member?.id, members, navigate])
+    navigate(squadPath(activeMember?.id || members[0]?.id || 'ahmad', 'login'), { replace: true })
+  }, [activeMember?.id, members, navigate])
 
-  const openDashboard = useCallback(() => {
-    if (!session) {
-      openLogin()
-      return
-    }
-    const targetId = session.role === 'member' ? session.memberId : member?.id
-    navigate(squadPath(targetId || members[0]?.id, 'dashboard'), { replace: true })
-  }, [member?.id, members, openLogin, session, navigate])
+  const openDashboard = useCallback(
+    (initialTabName = 'journals') => {
+      if (typeof initialTabName === 'string' && initialTabName) {
+        setDashboardTab(initialTabName)
+      }
+      if (!session) {
+        openLogin()
+        return
+      }
+      const targetId = session.role === 'member' ? session.memberId : activeMember?.id
+      navigate(squadPath(targetId || members[0]?.id || 'ahmad', 'dashboard'), { replace: true })
+    },
+    [activeMember?.id, members, navigate, openLogin, session],
+  )
 
   const handleLoginSuccess = useCallback(
     (userSession) => {
       setSession(userSession)
-      const targetId = userSession.role === 'member' ? userSession.memberId : member?.id
-      navigate(squadPath(targetId || members[0]?.id, 'dashboard'), { replace: true })
+      const targetId = userSession.role === 'member' ? userSession.memberId : activeMember?.id
+      navigate(squadPath(targetId || members[0]?.id || 'ahmad', 'dashboard'), { replace: true })
     },
-    [member?.id, members, navigate],
+    [activeMember?.id, members, navigate],
   )
 
   const handleLogout = useCallback(() => {
@@ -153,241 +207,133 @@ export default function App({ defaultView = '' }) {
     closeOverlay()
   }, [closeOverlay])
 
-  const go = useCallback(
+  const navigateSection = useCallback(
     (selector) => {
+      const scrollNow = () => {
+        scrollToTarget(selector, {
+          offset: selector === '#beranda' ? 0 : -76,
+          immediate: prefersReduced(),
+        })
+      }
+
       if (modalOpen) {
         closeOverlay()
-        scrollerRef.current?.resume()
-        window.requestAnimationFrame(() => {
-          if (scrollerRef.current) {
-            scrollerRef.current.scrollToTarget(selector)
-          } else {
-            fallbackScrollToSection(selector)
-          }
-        })
-        return
-      }
-      if (scrollerRef.current) {
-        scrollerRef.current.scrollToTarget(selector)
+        window.requestAnimationFrame(scrollNow)
       } else {
-        fallbackScrollToSection(selector)
+        scrollNow()
       }
     },
     [closeOverlay, modalOpen],
   )
 
-  useEffect(() => {
-    const scroller = createSmoothScroller({ damping: 9.5, wheelMultiplier: 1 })
-    scrollerRef.current = scroller
-    return () => {
-      scroller.destroy()
-      scrollerRef.current = null
-    }
+  const handlePrint = useCallback(() => {
+    window.print()
   }, [])
-
-  useEffect(() => {
-    const scrollLocked = modalOpen || showBootLoader
-    document.body.style.overflow = scrollLocked ? 'hidden' : ''
-    if (scrollLocked) {
-      scrollerRef.current?.pause()
-    } else {
-      scrollerRef.current?.resume()
-    }
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [modalOpen, showBootLoader])
-
-  useEffect(() => {
-    if (!modalOpen) return
-    const onKey = (event) => {
-      if (event.key === 'Escape') closeOverlay()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [closeOverlay, modalOpen])
-
-  useEffect(() => {
-    if (modalOpen) return
-    const onKey = (event) => {
-      const tag = event.target.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      if (event.key === 'ArrowLeft') select(active - 1)
-      if (event.key === 'ArrowRight') select(active + 1)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [active, modalOpen, select])
-
-  useEffect(() => {
-    if (!member) return
-    document.title = `${member.name} | Perkumpulan Manusia Pinter`
-  }, [member])
-
-  // URL normalization & synchronizing
-  useEffect(() => {
-    if (!member) return
-    const validSubs = ['', 'dashboard', 'admin', 'login']
-    if (!validSubs.includes(normalizedSub) && !defaultView) {
-      navigate(squadPath(member.id, ''), { replace: true })
-      return
-    }
-    if (memberId && member.id !== memberId && !defaultView) {
-      const mode = dashboardRequested ? 'dashboard' : loginRequested ? 'login' : ''
-      navigate(squadPath(member.id, mode), { replace: true })
-    }
-  }, [dashboardRequested, defaultView, loginRequested, member, memberId, navigate, normalizedSub])
-
-  const bootOverlay = (
-    <LoadingScreen
-      visible={showBootLoader}
-      isDataReady={!isLoading && members.length > 0}
-      onFinished={handleBootFinished}
-    />
-  )
 
   return (
     <>
-      {bootOverlay}
-
-      {isLoading && !members.length ? null : !member ? (
-        <main className="hero relative flex min-h-screen items-center justify-center bg-canvas px-5 py-12">
-          <div className="hero-lines pointer-events-none absolute inset-0" aria-hidden="true" />
-          <div className="panel relative w-full max-w-[640px] border-t-4 border-t-crimson">
-            <div className="mb-4 flex items-center gap-3">
-              <span className="grid h-10 w-10 shrink-0 place-items-center bg-crimson [clip-path:polygon(0_0,100%_0,100%_calc(100%-6px),calc(100%-6px)_100%,0_100%)]">
-                <Tri size={24} variant="onCrimson" />
-              </span>
-              <div>
-                <div className="font-mono text-[11px] uppercase tracking-[0.06em] text-alert">
-                  Supabase // Gangguan Koneksi
-                </div>
-                <h1 className="disp text-[30px] text-white">Gagal Memuat Database</h1>
-              </div>
-            </div>
-
-            <div
-              className="mb-4 border border-alert/40 bg-alert/10 p-3.5 font-mono text-xs leading-relaxed text-red-200"
-              role="alert"
-            >
-              {syncError || 'Data anggota tidak ditemukan di Supabase.'}
-            </div>
-
-            <ol className="mb-5 list-inside list-decimal space-y-1.5 font-mono text-xs text-muted">
-              <li>
-                Pastikan <strong className="text-zinc-200">VITE_SUPABASE_URL</strong> dan{' '}
-                <strong className="text-zinc-200">VITE_SUPABASE_ANON_KEY</strong> sudah benar di file{' '}
-                <code className="text-brand">.env</code>.
-              </li>
-              <li>
-                Gunakan <strong className="text-zinc-200">Publishable Key</strong> (
-                <code className="text-brand">sb_publishable_...</code>) atau Legacy{' '}
-                <strong className="text-zinc-200">Anon Key</strong> (
-                <code className="text-brand">eyJ...</code>), bukan Secret Key (
-                <code className="text-alert">sb_secret_...</code>).
-              </li>
-              <li>
-                Pastikan skrip <code className="text-brand">supabase/schema.sql</code> sudah dijalankan
-                di Supabase SQL Editor.
-              </li>
-            </ol>
-
-            <button
-              className="btn btn-y disabled:cursor-not-allowed disabled:opacity-50"
-              type="button"
-              disabled={isSyncing}
-              onClick={() => api.refresh()}
-            >
-              {isSyncing ? 'Menghubungkan...' : 'Coba Hubungkan Ulang'}
-            </button>
-          </div>
-        </main>
-      ) : (
-        <>
       <Nav
-        memberCount={members.length}
+        activeSection={activeSection}
+        logoUrl={data.company?.logoUrl}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         session={session}
         dashboardOpen={dashboardOpen}
         loginOpen={loginRequested}
-        onGo={go}
+        onNavigateSection={navigateSection}
         onOpenLogin={openLogin}
-        onOpenDashboard={openDashboard}
+        onOpenDashboard={() => openDashboard('journals')}
         onLogout={handleLogout}
+        onPrint={handlePrint}
       />
 
       <main>
         <Hero
           data={data}
-          active={active}
-          onGo={go}
+          syncStatus={syncStatus}
           session={session}
+          onNavigateSection={navigateSection}
+          onSelectMember={selectMember}
           onOpenLogin={openLogin}
+          onOpenDashboard={openDashboard}
+          onPrint={handlePrint}
+        />
+
+        {/* Menu 1: Biodata Perusahaan / Instansi */}
+        <CompanyProfile
+          company={data.company}
+          session={session}
           onOpenDashboard={openDashboard}
         />
-        <Stage members={members} active={active} onActive={select} onGo={go} />
-        <Logbook
-          member={member}
-          activeIndex={active}
-          journals={journals}
-          projects={projects}
-          month={month}
-          onMonth={setMonth}
-          query={query}
-          onQuery={setQuery}
+
+        {/* Menu 2: Daily Activity (Jurnal Kegiatan) */}
+        <DailyActivity
+          journals={data.journals}
+          members={members}
+          isLoading={isLoading}
+          syncStatus={syncStatus}
+          syncError={syncError}
+          onRetrySync={() => api.refresh()}
           session={session}
           onOpenDashboard={openDashboard}
           onOpenLogin={openLogin}
+        />
+
+        {/* Menu 3: Dokumentasi (Protokol Area Terbatas Kemhan RI) */}
+        <DocumentationGallery
+          company={data.company}
+          onNavigateSection={navigateSection}
+        />
+
+        {/* Menu 4: Tentang Kami (Profil Siswa 5 Anggota) */}
+        <StudentProfiles
+          members={members}
+          activeMember={activeMember}
+          journals={data.journals}
+          projects={data.projects}
+          session={session}
+          onSelectMember={selectMember}
+          onOpenDashboard={openDashboard}
         />
       </main>
 
-      <footer className="border-t border-line py-7 font-mono text-xs text-muted">
-        <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-4 px-5">
-          <div className="max-w-[70ch]">
-            Isi jurnal dan project di halaman ini dikelola secara mandiri oleh setiap
-            anggota magang melalui dashboard kegiatan. Data tersimpan secara real-time di
-            Supabase.
-          </div>
-          <div className="flex gap-3">
-            {session ? (
-              <button className="text-brand hover:underline" onClick={openDashboard}>
-                Buka Dashboard
-              </button>
-            ) : (
-              <button className="text-brand hover:underline" onClick={openLogin}>
-                Login Anggota Magang
-              </button>
-            )}
-          </div>
-        </div>
-      </footer>
+      <Footer
+        company={data.company}
+        session={session}
+        onNavigateSection={navigateSection}
+        onOpenDashboard={openDashboard}
+        onOpenLogin={openLogin}
+        onPrint={handlePrint}
+      />
 
-      {/* Overlay: Login Page */}
-      {loginRequested && (
+      <BackToTop />
+
+      {/* Overlay Login */}
+      {loginRequested ? (
         <LoginPage
           members={members}
+          logoUrl={data.company?.logoUrl}
           onSuccess={handleLoginSuccess}
           onCancel={closeOverlay}
         />
-      )}
+      ) : null}
 
-      {/* Overlay: Member & Admin Dashboard */}
-      {dashboardOpen && (
+      {/* Overlay Dashboard */}
+      {dashboardOpen && activeMember ? (
         <Dashboard
           session={session}
           data={data}
           api={api}
-          memberId={member.id}
+          memberId={activeMember.id}
+          initialTab={dashboardTab}
           syncStatus={syncStatus}
           syncError={syncError}
           isSyncing={isSyncing}
-          isSupabaseConfigured={isSupabaseConfigured}
-          onMemberChange={(id) => goMember(id, 'dashboard')}
+          onMemberChange={(id) => selectMember(id, 'dashboard')}
           onClose={closeOverlay}
           onLogout={handleLogout}
         />
-      )}
-        </>
-      )}
+      ) : null}
     </>
   )
 }

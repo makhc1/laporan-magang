@@ -6,69 +6,199 @@ import {
   deleteMemberById,
   deleteProjectById,
   fetchSupabaseData,
-  getSupabaseConfigError,
   insertMember,
+  isExtendedTablesEnabled,
   isSupabaseConfigured,
   supabase,
   syncAllToSupabase,
   updateMemberPassword,
   updateMemberProfile,
+  upsertCompanyProfile,
+  upsertDocumentations,
   upsertJournal,
   upsertJournals,
   upsertProject,
 } from './supabase'
 
-const EMPTY_DATA = { members: [], journals: [], projects: [] }
+const STORAGE_KEY = 'kuathan-pkl-report-v3'
+
+const cleanNis = (value) => {
+  const text = String(value || '').trim()
+  return text === '[ISI NIS]' ? '' : text
+}
+
+function readLocalState() {
+  const base = seed()
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return base
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return base
+
+    const seedMembersMap = new Map(base.members.map((m) => [m.id, m]))
+    const members =
+      Array.isArray(parsed.members) && parsed.members.length
+        ? parsed.members.map((m) => {
+            const mergedMember = {
+              ...(seedMembersMap.get(m.id) || {}),
+              ...m,
+            }
+            return {
+              ...mergedMember,
+              nis: cleanNis(mergedMember.nis),
+            }
+          })
+        : base.members
+
+    return {
+      company: parsed.company
+        ? {
+            ...base.company,
+            ...parsed.company,
+            logoUrl: parsed.company.logoUrl || base.company.logoUrl,
+          }
+        : base.company,
+      members,
+      journals: Array.isArray(parsed.journals) ? parsed.journals : base.journals,
+      projects: Array.isArray(parsed.projects) ? parsed.projects : base.projects,
+      documentations:
+        parsed.documentations && Array.isArray(parsed.documentations.photos)
+          ? {
+              photos: parsed.documentations.photos,
+              video: { ...base.documentations.video, ...(parsed.documentations.video || {}) },
+            }
+          : base.documentations,
+    }
+  } catch {
+    return base
+  }
+}
+
+function writeLocalState(nextData) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextData))
+  } catch {
+    /* penyimpanan lokal penuh atau mode privat */
+  }
+}
 
 export function useData() {
   const configured = isSupabaseConfigured()
-  const configError = getSupabaseConfigError()
 
-  const [data, setData] = useState(EMPTY_DATA)
+  const [data, setData] = useState(readLocalState)
   const [isLoading, setIsLoading] = useState(configured)
   const [isSyncing, setIsSyncing] = useState(false)
-  const [syncStatus, setSyncStatus] = useState(() => (configured ? 'loading' : 'error'))
-  const [syncError, setSyncError] = useState(() => configError)
+  const [syncStatus, setSyncStatus] = useState(() => (configured ? 'loading' : 'local'))
+  const [syncError, setSyncError] = useState(null)
 
   const dataRef = useRef(data)
   dataRef.current = data
 
-  const refresh = useCallback(async ({ silent = false } = {}) => {
-    const cfgErr = getSupabaseConfigError()
-    if (cfgErr || !supabase) {
-      setSyncStatus('error')
-      setSyncError(cfgErr)
-      setIsLoading(false)
-      return { success: false, error: cfgErr }
-    }
-
-    if (!silent) {
-      setIsSyncing(true)
-      setSyncStatus((prev) => (prev === 'loading' ? 'loading' : 'syncing'))
-    }
-
-    const res = await fetchSupabaseData({ seedMembers: seed().members })
-
-    if (!silent) setIsSyncing(false)
-    setIsLoading(false)
-
-    if (res.error || !res.data) {
-      setSyncStatus('error')
-      setSyncError(res.error || 'Gagal memuat data dari Supabase.')
-      return { success: false, error: res.error || 'Gagal memuat data dari Supabase.' }
-    }
-
-    setData(res.data)
-    setSyncStatus('connected')
-    setSyncError(null)
-    return { success: true, data: res.data }
+  const commitData = useCallback((updater) => {
+    setData((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater
+      writeLocalState(next)
+      return next
+    })
   }, [])
 
-  // Sinkronisasi awal dengan Supabase & langganan Realtime
+  const mergeRemoteWithLocal = useCallback((remote) => {
+    const local = readLocalState()
+    const base = seed()
+
+    const localMembersMap = new Map(local.members.map((m) => [m.id, m]))
+    const mergedMembers = remote.members?.length
+      ? remote.members.map((rm) => {
+          const lm = localMembersMap.get(rm.id) || {}
+          return {
+            ...lm,
+            ...rm,
+            fullName: rm.fullName || lm.fullName || rm.name,
+            nis: cleanNis(rm.nis) || cleanNis(lm.nis),
+            photoUrl: rm.photoUrl || lm.photoUrl || '',
+            competencies: rm.competencies?.length ? rm.competencies : lm.competencies || [],
+            tools: rm.tools?.length ? rm.tools : lm.tools || [],
+            experience: rm.experience || lm.experience || '',
+            social:
+              rm.social && Object.values(rm.social).some(Boolean)
+                ? rm.social
+                : lm.social || { github: '', linkedin: '', email: '' },
+          }
+        })
+      : local.members
+
+    // Jika Supabase sudah punya jurnal nyata dari siswa, tampilkan data Supabase.
+    // Jika tabel journals Supabase masih kosong, tetap pertahankan draf lokal agar syarat minimal 20 entri tetap siap tampil.
+    const localJournalsMap = new Map(local.journals.map((j) => [j.id, j]))
+    const mergedJournals = remote.journals?.length
+      ? remote.journals.map((rj) => {
+          const lj = localJournalsMap.get(rj.id)
+          return {
+            ...rj,
+            result:
+              rj.result && rj.result !== 'Tersimpan sebagai keluaran kegiatan harian.'
+                ? rj.result
+                : lj?.result || rj.result,
+          }
+        })
+      : local.journals
+
+    const mergedProjects = remote.projects?.length ? remote.projects : local.projects
+    const rawCompany = remote.company || local.company || base.company
+    const mergedCompany = {
+      ...base.company,
+      ...rawCompany,
+      logoUrl: rawCompany?.logoUrl || base.company.logoUrl,
+    }
+    const mergedDocs = remote.documentations || local.documentations || base.documentations
+
+    return {
+      company: mergedCompany,
+      members: mergedMembers,
+      journals: mergedJournals,
+      projects: mergedProjects,
+      documentations: mergedDocs,
+    }
+  }, [])
+
+  const refresh = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!configured || !supabase) {
+        setSyncStatus('local')
+        setSyncError(null)
+        setIsLoading(false)
+        return { success: true, mode: 'local', data: dataRef.current }
+      }
+
+      if (!silent) {
+        setIsSyncing(true)
+        setSyncStatus((prev) => (prev === 'loading' ? 'loading' : 'syncing'))
+      }
+
+      const res = await fetchSupabaseData({ seedData: seed() })
+
+      if (!silent) setIsSyncing(false)
+      setIsLoading(false)
+
+      if (res.error || !res.data) {
+        // Fallback otomatis ke data lokal agar website tetap berjalan 100% saat offline
+        setSyncStatus('offline')
+        setSyncError(res.error || 'Supabase tidak terjangkau. Menggunakan data lokal browser.')
+        return { success: false, mode: 'offline', error: res.error }
+      }
+
+      const merged = mergeRemoteWithLocal(res.data)
+      commitData(merged)
+      setSyncStatus('connected')
+      setSyncError(res.schemaWarning || null)
+      return { success: true, mode: 'connected', data: merged }
+    },
+    [commitData, configured, mergeRemoteWithLocal],
+  )
+
   useEffect(() => {
     if (!configured || !supabase) {
-      setSyncStatus('error')
-      setSyncError(configError)
+      setSyncStatus('local')
       setIsLoading(false)
       return
     }
@@ -76,272 +206,385 @@ export function useData() {
     let isMounted = true
     let realtimeTimer = null
 
-    refresh().then(() => {
-      if (!isMounted) return
-    })
+    refresh()
 
     const scheduleRealtimeRefresh = () => {
       if (!isMounted) return
       if (realtimeTimer) window.clearTimeout(realtimeTimer)
       realtimeTimer = window.setTimeout(() => {
-        fetchSupabaseData().then((res) => {
-          if (!isMounted) return
-          if (res.data) {
-            setData(res.data)
-            setSyncStatus('connected')
-            setSyncError(null)
-          }
+        fetchSupabaseData({ seedData: seed() }).then((res) => {
+          if (!isMounted || !res.data) return
+          commitData(mergeRemoteWithLocal(res.data))
+          setSyncStatus('connected')
         })
-      }, 150)
+      }, 200)
     }
 
-    const channel = supabase
-      .channel('pkl-live-updates')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'journals' },
-        scheduleRealtimeRefresh,
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'projects' },
-        scheduleRealtimeRefresh,
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'members' },
-        scheduleRealtimeRefresh,
-      )
-      .subscribe()
+    let channel = supabase
+      .channel('kuathan-pkl-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'journals' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, scheduleRealtimeRefresh)
+
+    if (isExtendedTablesEnabled()) {
+      channel = channel
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'company_profile' },
+          scheduleRealtimeRefresh,
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'documentations' },
+          scheduleRealtimeRefresh,
+        )
+    }
+
+    channel.subscribe()
 
     return () => {
       isMounted = false
       if (realtimeTimer) window.clearTimeout(realtimeTimer)
       supabase.removeChannel(channel)
     }
-  }, [configured, configError, refresh])
+  }, [commitData, configured, mergeRemoteWithLocal, refresh])
 
-  const saveJournal = useCallback(async (entry, editingId) => {
-    setIsSyncing(true)
-    const res = await upsertJournal(entry)
-    setIsSyncing(false)
+  const saveJournal = useCallback(
+    async (entry, editingId) => {
+      const normalized = { ...entry, isDraft: false }
+      commitData((d) => ({
+        ...d,
+        journals: editingId
+          ? d.journals.map((j) => (j.id === editingId ? normalized : j))
+          : [...d.journals, normalized],
+      }))
 
-    if (!res.success) {
-      setSyncError(res.error)
+      if (!configured) return { success: true, mode: 'local' }
+
+      setIsSyncing(true)
+      const res = await upsertJournal(normalized)
+      setIsSyncing(false)
+
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Tersimpan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
+      setSyncError(res.warning || null)
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({
-      ...d,
-      journals: editingId
-        ? d.journals.map((j) => (j.id === editingId ? entry : j))
-        : [...d.journals, entry],
-    }))
-    return res
-  }, [])
+  const saveJournals = useCallback(
+    async (entries) => {
+      if (!entries?.length) return { success: true }
+      const normalized = entries.map((e) => ({ ...e, isDraft: false }))
+      commitData((d) => {
+        const ids = new Set(normalized.map((e) => e.id))
+        const remaining = d.journals.filter((j) => !ids.has(j.id))
+        return { ...d, journals: [...remaining, ...normalized] }
+      })
 
-  const saveJournals = useCallback(async (entries) => {
-    if (!entries?.length) return { success: true }
-    setIsSyncing(true)
-    const res = await upsertJournals(entries)
-    setIsSyncing(false)
+      if (!configured) return { success: true, mode: 'local' }
 
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await upsertJournals(normalized)
+      setIsSyncing(false)
+
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Tersimpan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
+      setSyncError(null)
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => {
-      const existingIds = new Set(entries.map((e) => e.id))
-      const remaining = d.journals.filter((j) => !existingIds.has(j.id))
-      return { ...d, journals: [...remaining, ...entries] }
-    })
-    return res
-  }, [])
+  const deleteJournal = useCallback(
+    async (id) => {
+      commitData((d) => ({ ...d, journals: d.journals.filter((j) => j.id !== id) }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const saveProject = useCallback(async (entry, editingId) => {
-    setIsSyncing(true)
-    const res = await upsertProject(entry)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await deleteJournalById(id)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Dihapus lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({
-      ...d,
-      projects: editingId
-        ? d.projects.map((p) => (p.id === editingId ? entry : p))
-        : [...d.projects, entry],
-    }))
-    return res
-  }, [])
+  const saveProject = useCallback(
+    async (entry, editingId) => {
+      commitData((d) => ({
+        ...d,
+        projects: editingId
+          ? d.projects.map((p) => (p.id === editingId ? entry : p))
+          : [...d.projects, entry],
+      }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const deleteJournal = useCallback(async (id) => {
-    setIsSyncing(true)
-    const res = await deleteJournalById(id)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await upsertProject(entry)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Tersimpan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({ ...d, journals: d.journals.filter((j) => j.id !== id) }))
-    return res
-  }, [])
+  const deleteProject = useCallback(
+    async (id) => {
+      commitData((d) => ({ ...d, projects: d.projects.filter((p) => p.id !== id) }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const deleteProject = useCallback(async (id) => {
-    setIsSyncing(true)
-    const res = await deleteProjectById(id)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await deleteProjectById(id)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Dihapus lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({ ...d, projects: d.projects.filter((p) => p.id !== id) }))
-    return res
-  }, [])
+  const saveProfile = useCallback(
+    async (id, patch) => {
+      const currentMember = dataRef.current.members.find((m) => m.id === id)
+      if (!currentMember) {
+        return { success: false, error: 'Anggota tidak ditemukan.' }
+      }
 
-  const saveProfile = useCallback(async (id, patch) => {
-    const currentMember = dataRef.current.members.find((m) => m.id === id)
-    if (!currentMember) {
-      return { success: false, error: 'Anggota tidak ditemukan.' }
-    }
+      const nextPatch = { ...patch }
+      if (patch.build && patch.build !== currentMember.build && BUILD[patch.build]) {
+        nextPatch.sx = BUILD[patch.build].sx
+        nextPatch.sy = BUILD[patch.build].sy
+      }
 
-    const nextPatch = { ...patch }
-    if (patch.build && patch.build !== currentMember.build && BUILD[patch.build]) {
-      nextPatch.sx = BUILD[patch.build].sx
-      nextPatch.sy = BUILD[patch.build].sy
-    }
+      commitData((d) => ({
+        ...d,
+        members: d.members.map((m) => (m.id === id ? { ...m, ...nextPatch } : m)),
+      }))
 
-    setIsSyncing(true)
-    const res = await updateMemberProfile(id, nextPatch)
-    setIsSyncing(false)
+      if (!configured) return { success: true, mode: 'local' }
 
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await updateMemberProfile(id, nextPatch)
+      setIsSyncing(false)
+
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Profil tersimpan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
+      setSyncError(res.warning || null)
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({
-      ...d,
-      members: d.members.map((m) => (m.id === id ? { ...m, ...nextPatch } : m)),
-    }))
-    return res
-  }, [])
+  const changePassword = useCallback(
+    async (id, password) => {
+      commitData((d) => ({
+        ...d,
+        members: d.members.map((m) => (m.id === id ? { ...m, password } : m)),
+      }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const changePassword = useCallback(async (id, password) => {
-    setIsSyncing(true)
-    const res = await updateMemberPassword(id, password)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await updateMemberPassword(id, password)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Password diperbarui lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({
-      ...d,
-      members: d.members.map((m) => (m.id === id ? { ...m, password } : m)),
-    }))
-    return res
-  }, [])
+  const addMember = useCallback(
+    async (member) => {
+      const record = { ...member, password: member.password || 'magang2026' }
+      commitData((d) => ({ ...d, members: [...d.members, record] }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const addMember = useCallback(async (member) => {
-    const record = { ...member, password: member.password || 'magang2026' }
-    setIsSyncing(true)
-    const res = await insertMember(record)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await insertMember(record)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Anggota ditambahkan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({ ...d, members: [...d.members, record] }))
-    return res
-  }, [])
+  const removeMember = useCallback(
+    async (id) => {
+      commitData((d) => ({
+        ...d,
+        members: d.members.filter((m) => m.id !== id),
+        journals: d.journals.filter((j) => j.memberId !== id),
+        projects: d.projects.filter((p) => p.memberId !== id),
+      }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const removeMember = useCallback(async (id) => {
-    setIsSyncing(true)
-    const res = await deleteMemberById(id)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await deleteMemberById(id)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Anggota dihapus lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({
-      members: d.members.filter((m) => m.id !== id),
-      journals: d.journals.filter((j) => j.memberId !== id),
-      projects: d.projects.filter((p) => p.memberId !== id),
-    }))
-    return res
-  }, [])
+  const saveCompany = useCallback(
+    async (companyPatch) => {
+      const nextCompany = { ...dataRef.current.company, ...companyPatch }
+      commitData((d) => ({ ...d, company: nextCompany }))
+      if (!configured) return { success: true, mode: 'local' }
 
-  const importData = useCallback(async (next) => {
-    setIsSyncing(true)
-    const res = await syncAllToSupabase(next)
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
+      setIsSyncing(true)
+      const res = await upsertCompanyProfile(nextCompany)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Biodata instansi tersimpan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
+      setSyncError(res.warning || null)
       return res
-    }
+    },
+    [commitData, configured],
+  )
 
-    setSyncStatus('connected')
-    setSyncError(null)
-    setData(next)
-    return res
-  }, [])
+  const saveDocumentations = useCallback(
+    async (nextDocs) => {
+      commitData((d) => ({ ...d, documentations: nextDocs }))
+      if (!configured) return { success: true, mode: 'local' }
+
+      setIsSyncing(true)
+      const res = await upsertDocumentations(nextDocs)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Dokumentasi tersimpan lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
+      setSyncError(res.warning || null)
+      return res
+    },
+    [commitData, configured],
+  )
+
+  const importData = useCallback(
+    async (next) => {
+      const base = seed()
+      const merged = {
+        company: next.company
+          ? {
+              ...base.company,
+              ...next.company,
+              logoUrl: next.company.logoUrl || base.company.logoUrl,
+            }
+          : dataRef.current.company,
+        members: Array.isArray(next.members) && next.members.length ? next.members : dataRef.current.members,
+        journals: Array.isArray(next.journals) ? next.journals : dataRef.current.journals,
+        projects: Array.isArray(next.projects) ? next.projects : dataRef.current.projects,
+        documentations:
+          next.documentations && Array.isArray(next.documentations.photos)
+            ? next.documentations
+            : dataRef.current.documentations,
+      }
+      commitData(merged)
+      if (!configured) return { success: true, mode: 'local' }
+
+      setIsSyncing(true)
+      const res = await syncAllToSupabase(merged)
+      setIsSyncing(false)
+      if (!res.success) {
+        setSyncStatus('offline')
+        setSyncError(res.error)
+        return { success: true, warning: `Data diimpor lokal. (${res.error})` }
+      }
+      setSyncStatus('connected')
+      return res
+    },
+    [commitData, configured],
+  )
 
   const clearData = useCallback(async () => {
-    setIsSyncing(true)
-    const res = await clearJournalsAndProjects()
-    setIsSyncing(false)
-
-    if (!res.success) {
-      setSyncError(res.error)
-      return res
-    }
-
-    // Bersihkan draft form sementara di tab saat ini.
+    commitData((d) => ({ ...d, journals: [], projects: [] }))
     try {
       Object.keys(sessionStorage)
         .filter((key) => key.startsWith('pkl-journal-draft'))
         .forEach((key) => sessionStorage.removeItem(key))
     } catch {
-      /* sessionStorage tidak tersedia */
+      /* abaikan */
     }
+    if (!configured) return { success: true, mode: 'local' }
 
+    setIsSyncing(true)
+    const res = await clearJournalsAndProjects()
+    setIsSyncing(false)
+    if (!res.success) {
+      setSyncStatus('offline')
+      setSyncError(res.error)
+      return { success: true, warning: `Dikosongkan lokal. (${res.error})` }
+    }
     setSyncStatus('connected')
-    setSyncError(null)
-    setData((d) => ({ ...d, journals: [], projects: [] }))
     return res
-  }, [])
+  }, [commitData, configured])
+
+  const resetToSeed = useCallback(async () => {
+    const fresh = seed()
+    commitData(fresh)
+    if (!configured) return { success: true, mode: 'local' }
+
+    setIsSyncing(true)
+    const res = await syncAllToSupabase(fresh)
+    setIsSyncing(false)
+    if (!res.success) {
+      setSyncStatus('offline')
+      setSyncError(res.error)
+      return { success: true, warning: `Reset ke draf lokal. (${res.error})` }
+    }
+    setSyncStatus('connected')
+    return res
+  }, [commitData, configured])
 
   const api = useMemo(
     () => ({
@@ -355,8 +598,11 @@ export function useData() {
       changePassword,
       addMember,
       removeMember,
+      saveCompany,
+      saveDocumentations,
       importData,
       clearData,
+      resetToSeed,
     }),
     [
       refresh,
@@ -369,8 +615,11 @@ export function useData() {
       changePassword,
       addMember,
       removeMember,
+      saveCompany,
+      saveDocumentations,
       importData,
       clearData,
+      resetToSeed,
     ],
   )
 
