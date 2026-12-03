@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import Nav, { NAV_ITEMS } from './components/Nav'
 import Hero from './components/Hero'
@@ -8,19 +8,24 @@ import DocumentationGallery from './components/DocumentationGallery'
 import StudentProfiles from './components/StudentProfiles'
 import Footer from './components/Footer'
 import BackToTop from './components/BackToTop'
-import Dashboard from './components/Dashboard'
-import LoginPage from './components/LoginPage'
+import LoadingScreen from './components/LoadingScreen'
 import { useData } from './lib/useData'
 import { getAuthSession, logout, saveSession } from './lib/auth'
 import {
+  acquireScrollLock,
   initSmoothScroll,
-  pauseSmoothScroll,
+  prefersReducedMotion,
   refreshScrollTriggers,
-  resumeSmoothScroll,
+  releaseScrollLock,
   scrollToTarget,
+  subscribeScroll,
 } from './lib/smoothScroll'
 
+const Dashboard = lazy(() => import('./components/Dashboard'))
+const LoginPage = lazy(() => import('./components/LoginPage'))
+
 const THEME_KEY = 'kuathan-theme'
+const NAV_SECTION_IDS = NAV_ITEMS.map((item) => item.id)
 
 function getInitialTheme() {
   try {
@@ -32,15 +37,24 @@ function getInitialTheme() {
   return 'light'
 }
 
-const prefersReduced = () =>
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
 const squadPath = (id, view = '') => {
   const enc = encodeURIComponent(id)
   if (view === 'dashboard' || view === 'admin') return `/squad/${enc}/dashboard`
   if (view === 'login') return `/squad/${enc}/login`
   return `/squad/${enc}`
+}
+
+function OverlayFallback({ label }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-lenis-prevent
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--bg-canvas)]/95 font-mono text-xs text-[var(--text-secondary)]"
+    >
+      {label}
+    </div>
+  )
 }
 
 export default function App({ defaultView = '' }) {
@@ -52,6 +66,9 @@ export default function App({ defaultView = '' }) {
   const [activeSection, setActiveSection] = useState('perusahaan')
   const [session, setSession] = useState(getAuthSession)
   const [dashboardTab, setDashboardTab] = useState('journals')
+
+  const activeSectionRef = useRef('perusahaan')
+  const sectionOffsetsRef = useRef([])
 
   const members = data.members
   const normalizedSub = sub.replace(/\/$/, '')
@@ -90,31 +107,74 @@ export default function App({ defaultView = '' }) {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
   }, [])
 
-  // Active Navigation Scroll Spy (Fitur JS #8 + Poin Bonus)
+  // Hitung ulang posisi vertikal tiap seksi hanya saat layout berubah (bukan pada setiap scroll frame)
+  const measureSectionOffsets = useCallback(() => {
+    const baseY = window.scrollY || window.pageYOffset || 0
+    const measured = []
+    for (const id of NAV_SECTION_IDS) {
+      const el = document.getElementById(id)
+      if (!el) continue
+      measured.push({
+        id,
+        top: el.getBoundingClientRect().top + baseY,
+      })
+    }
+    sectionOffsetsRef.current = measured
+  }, [])
+
+  // Active Navigation Scroll Spy bebas reflow (sinkron langsung dengan Lenis)
   useEffect(() => {
-    const ids = NAV_ITEMS.map((item) => item.id)
-    const updateActive = () => {
-      const offset = 150
-      let current = ids[0]
-      for (const id of ids) {
-        const el = document.getElementById(id)
-        if (!el) continue
-        const top = el.getBoundingClientRect().top
-        if (top <= offset) {
-          current = id
+    let resizeTimer = null
+
+    const computeActive = (scrollY) => {
+      const entries = sectionOffsetsRef.current
+      if (!entries.length) return
+      const probe = scrollY + 160
+      let current = entries[0].id
+      for (let i = 0; i < entries.length; i += 1) {
+        if (entries[i].top <= probe) {
+          current = entries[i].id
         }
       }
-      setActiveSection(current)
+      if (current !== activeSectionRef.current) {
+        activeSectionRef.current = current
+        setActiveSection(current)
+      }
     }
 
-    updateActive()
-    window.addEventListener('scroll', updateActive, { passive: true })
-    window.addEventListener('resize', updateActive, { passive: true })
-    return () => {
-      window.removeEventListener('scroll', updateActive)
-      window.removeEventListener('resize', updateActive)
+    const syncMeasurements = () => {
+      measureSectionOffsets()
+      computeActive(window.scrollY || window.pageYOffset || 0)
     }
-  }, [])
+
+    syncMeasurements()
+
+    const unsubscribeScroll = subscribeScroll(({ scroll }) => {
+      computeActive(scroll)
+    })
+
+    const onResize = () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(syncMeasurements, 150)
+    }
+
+    let ro = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+        resizeTimer = window.setTimeout(syncMeasurements, 120)
+      })
+      ro.observe(document.body)
+    }
+
+    window.addEventListener('resize', onResize, { passive: true })
+    return () => {
+      unsubscribeScroll()
+      window.removeEventListener('resize', onResize)
+      ro?.disconnect()
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+    }
+  }, [measureSectionOffsets])
 
   // Sinkronkan sesi login dengan perubahan nama profil
   useEffect(() => {
@@ -132,26 +192,41 @@ export default function App({ defaultView = '' }) {
     }
   }, [members, session])
 
-  // Inisialisasi smooth scrolling (Lenis + GSAP ScrollTrigger)
+  // Inisialisasi smooth scrolling (Lenis lerp damping + GSAP ScrollTrigger)
   useEffect(() => {
     const cleanup = initSmoothScroll()
+
+    // Tangani deep-link hash awal (#perusahaan, #kegiatan, dll.) dengan offset navbar yang tepat
+    const hash = window.location.hash
+    if (hash && hash.length > 1) {
+      window.requestAnimationFrame(() => {
+        scrollToTarget(hash, {
+          offset: hash === '#beranda' ? 0 : -76,
+          immediate: prefersReducedMotion(),
+        })
+      })
+    }
+
     return cleanup
   }, [])
 
-  // Perbarui posisi ScrollTrigger setelah sinkronisasi data selesai
+  // Perbarui posisi ScrollTrigger & cache offset seksi setelah sinkronisasi data selesai
   useEffect(() => {
     refreshScrollTriggers()
-  }, [data.journals.length, data.documentations?.photos?.length, members.length])
+    const rafId = window.requestAnimationFrame(measureSectionOffsets)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [
+    data.journals.length,
+    data.documentations?.photos?.length,
+    members.length,
+    measureSectionOffsets,
+  ])
 
-  // Kunci gulir background saat modal Dashboard / Login terbuka
+  // Kunci gulir background secara ref-counted saat modal Dashboard / Login terbuka
   useEffect(() => {
-    document.body.style.overflow = modalOpen ? 'hidden' : ''
-    if (modalOpen) pauseSmoothScroll()
-    else resumeSmoothScroll()
-    return () => {
-      document.body.style.overflow = ''
-      resumeSmoothScroll()
-    }
+    if (!modalOpen) return undefined
+    acquireScrollLock()
+    return () => releaseScrollLock()
   }, [modalOpen])
 
   // Update judul dokumen halaman
@@ -169,7 +244,6 @@ export default function App({ defaultView = '' }) {
   )
 
   const closeOverlay = useCallback(() => {
-    document.body.style.overflow = ''
     navigate(squadPath(activeMember?.id || members[0]?.id || 'ahmad', ''), { replace: true })
   }, [activeMember?.id, members, navigate])
 
@@ -192,6 +266,21 @@ export default function App({ defaultView = '' }) {
     [activeMember?.id, members, navigate, openLogin, session],
   )
 
+  const openJournalsDashboard = useCallback(() => {
+    openDashboard('journals')
+  }, [openDashboard])
+
+  const handleRetrySync = useCallback(() => {
+    api.refresh()
+  }, [api])
+
+  const handleDashboardMemberChange = useCallback(
+    (id) => {
+      selectMember(id, 'dashboard')
+    },
+    [selectMember],
+  )
+
   const handleLoginSuccess = useCallback(
     (userSession) => {
       setSession(userSession)
@@ -209,18 +298,19 @@ export default function App({ defaultView = '' }) {
 
   const navigateSection = useCallback(
     (selector) => {
-      const scrollNow = () => {
+      const scrollNow = (force = false) => {
         scrollToTarget(selector, {
           offset: selector === '#beranda' ? 0 : -76,
-          immediate: prefersReduced(),
+          immediate: prefersReducedMotion(),
+          force,
         })
       }
 
       if (modalOpen) {
         closeOverlay()
-        window.requestAnimationFrame(scrollNow)
+        window.requestAnimationFrame(() => scrollNow(true))
       } else {
-        scrollNow()
+        scrollNow(false)
       }
     },
     [closeOverlay, modalOpen],
@@ -232,6 +322,8 @@ export default function App({ defaultView = '' }) {
 
   return (
     <>
+      <LoadingScreen logoUrl={data.company?.logoUrl} />
+
       <Nav
         activeSection={activeSection}
         logoUrl={data.company?.logoUrl}
@@ -242,7 +334,7 @@ export default function App({ defaultView = '' }) {
         loginOpen={loginRequested}
         onNavigateSection={navigateSection}
         onOpenLogin={openLogin}
-        onOpenDashboard={() => openDashboard('journals')}
+        onOpenDashboard={openJournalsDashboard}
         onLogout={handleLogout}
         onPrint={handlePrint}
       />
@@ -273,16 +365,20 @@ export default function App({ defaultView = '' }) {
           isLoading={isLoading}
           syncStatus={syncStatus}
           syncError={syncError}
-          onRetrySync={() => api.refresh()}
+          onRetrySync={handleRetrySync}
           session={session}
           onOpenDashboard={openDashboard}
           onOpenLogin={openLogin}
         />
 
-        {/* Menu 3: Dokumentasi (Protokol Area Terbatas Kemhan RI) */}
+        {/* Menu 3: Dokumentasi (Galeri Foto Berizin, Video & Protokol Kemhan RI) */}
         <DocumentationGallery
           company={data.company}
+          documentations={data.documentations}
+          members={members}
+          session={session}
           onNavigateSection={navigateSection}
+          onOpenDashboard={openDashboard}
         />
 
         {/* Menu 4: Tentang Kami (Profil Siswa 5 Anggota) */}
@@ -299,6 +395,7 @@ export default function App({ defaultView = '' }) {
 
       <Footer
         company={data.company}
+        members={members}
         session={session}
         onNavigateSection={navigateSection}
         onOpenDashboard={openDashboard}
@@ -308,31 +405,35 @@ export default function App({ defaultView = '' }) {
 
       <BackToTop />
 
-      {/* Overlay Login */}
+      {/* Overlay Login (lazy-loaded on demand) */}
       {loginRequested ? (
-        <LoginPage
-          members={members}
-          logoUrl={data.company?.logoUrl}
-          onSuccess={handleLoginSuccess}
-          onCancel={closeOverlay}
-        />
+        <Suspense fallback={<OverlayFallback label="Memuat portal login..." />}>
+          <LoginPage
+            members={members}
+            logoUrl={data.company?.logoUrl}
+            onSuccess={handleLoginSuccess}
+            onCancel={closeOverlay}
+          />
+        </Suspense>
       ) : null}
 
-      {/* Overlay Dashboard */}
+      {/* Overlay Dashboard (lazy-loaded on demand) */}
       {dashboardOpen && activeMember ? (
-        <Dashboard
-          session={session}
-          data={data}
-          api={api}
-          memberId={activeMember.id}
-          initialTab={dashboardTab}
-          syncStatus={syncStatus}
-          syncError={syncError}
-          isSyncing={isSyncing}
-          onMemberChange={(id) => selectMember(id, 'dashboard')}
-          onClose={closeOverlay}
-          onLogout={handleLogout}
-        />
+        <Suspense fallback={<OverlayFallback label="Memuat dashboard pengelolaan..." />}>
+          <Dashboard
+            session={session}
+            data={data}
+            api={api}
+            memberId={activeMember.id}
+            initialTab={dashboardTab}
+            syncStatus={syncStatus}
+            syncError={syncError}
+            isSyncing={isSyncing}
+            onMemberChange={handleDashboardMemberChange}
+            onClose={closeOverlay}
+            onLogout={handleLogout}
+          />
+        </Suspense>
       ) : null}
     </>
   )

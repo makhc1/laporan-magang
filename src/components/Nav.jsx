@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion, useScroll, useSpring } from 'motion/react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { subscribeScroll } from '../lib/smoothScroll'
 import { CloseIcon, MenuIcon, MoonIcon, PrinterIcon, SunIcon } from './Icons'
 
 export const NAV_ITEMS = [
@@ -9,7 +9,7 @@ export const NAV_ITEMS = [
   { id: 'tentang', href: '#tentang', code: '04', label: 'Tentang Kami' },
 ]
 
-export default function Nav({
+function Nav({
   activeSection,
   logoUrl,
   theme,
@@ -25,23 +25,24 @@ export default function Nav({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
-  const reduce = useReducedMotion()
-  const { scrollYProgress } = useScroll()
-  const smoothProgress = useSpring(scrollYProgress, {
-    stiffness: 200,
-    damping: 32,
-    restDelta: 0.001,
-  })
+  const scrolledRef = useRef(false)
+  const progressBarRef = useRef(null)
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 20)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return subscribeScroll(({ scroll, progress }) => {
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scale3d(${progress}, 1, 1)`
+      }
+      const nextScrolled = scroll > 20
+      if (nextScrolled !== scrolledRef.current) {
+        scrolledRef.current = nextScrolled
+        setScrolled(nextScrolled)
+      }
+    })
   }, [])
 
   useEffect(() => {
-    if (!mobileOpen) return
+    if (!mobileOpen) return undefined
     const onKey = (event) => {
       if (event.key === 'Escape') setMobileOpen(false)
     }
@@ -58,17 +59,20 @@ export default function Nav({
   const isFrosted = scrolled || mobileOpen
 
   return (
-    <header
-      className={`no-print fixed inset-x-0 top-0 z-50 border-b transition-[background-color,border-color,backdrop-filter] duration-300 ${
-        isFrosted
-          ? 'border-[var(--border-nav-scrolled)] bg-[var(--bg-nav-scrolled)] backdrop-blur-md backdrop-saturate-150'
-          : 'border-transparent bg-transparent'
-      }`}
-    >
-      {/* Indikator progres gulir tipis 2px Merah-Emas di tepi atas */}
-      <motion.span
+    <header className="no-print fixed inset-x-0 top-0 z-50">
+      {/* Lapisan latar transparan -> frosted berbasis opacity (GPU-composited, bebas jank backdrop-filter) */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 -z-10 border-b border-[var(--border-nav-scrolled)] bg-[var(--bg-nav-scrolled)] backdrop-blur-md backdrop-saturate-150 transition-opacity duration-200 ${
+          isFrosted ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+
+      {/* Indikator progres gulir tipis 2px Merah-Emas di tepi atas (sinkron 1:1 dengan Lenis) */}
+      <span
+        ref={progressBarRef}
         className="pointer-events-none absolute inset-x-0 top-0 h-[2px] origin-left bg-gradient-to-r from-[#8f181b] via-[#8f181b] to-[#d4a84f]"
-        style={{ scaleX: reduce ? scrollYProgress : smoothProgress }}
+        style={{ transform: 'scale3d(0, 1, 1)' }}
         aria-hidden="true"
       />
 
@@ -80,7 +84,7 @@ export default function Nav({
           className="flex min-w-0 items-center gap-3 text-left"
         >
           <img
-            src={logoUrl || '/logo-kemhan.png'}
+            src={logoUrl || '/logo-kemhan.webp'}
             alt="Logo Kementerian Pertahanan RI"
             width="40"
             height="40"
@@ -109,7 +113,7 @@ export default function Nav({
                 aria-current={isActive ? 'location' : undefined}
                 className={`relative flex min-h-[44px] items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
-                    ? 'text-[var(--text-primary)] font-semibold'
+                    ? 'font-semibold text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -193,99 +197,104 @@ export default function Nav({
       </div>
 
       {/* Panel Mobile Navigation Drawer */}
-      <AnimatePresence>
-        {mobileOpen ? (
-          <motion.div
-            id="mobile-navigation-drawer"
-            initial={reduce ? false : { opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="overflow-hidden border-t border-[var(--border-rule)] bg-[var(--bg-surface)] lg:hidden"
+      <div
+        id="mobile-navigation-drawer"
+        data-open={mobileOpen}
+        aria-hidden={!mobileOpen}
+        className={`disclosure-panel bg-[var(--bg-surface)] lg:hidden ${
+          mobileOpen ? 'border-t border-[var(--border-rule)]' : ''
+        }`}
+      >
+        <div className="disclosure-inner">
+          <nav
+            className="editorial-container flex flex-col gap-1.5 py-4"
+            aria-label="Navigasi mobile"
           >
-            <nav
-              className="editorial-container flex flex-col gap-1.5 py-4"
-              aria-label="Navigasi mobile"
-            >
-              {NAV_ITEMS.map((item) => {
-                const isActive = activeSection === item.id
-                return (
-                  <a
-                    key={item.id}
-                    href={item.href}
-                    onClick={(e) => handleLinkClick(e, item.href)}
-                    aria-current={isActive ? 'location' : undefined}
-                    className={`flex min-h-[46px] items-center justify-between rounded px-3.5 py-2.5 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-[var(--brand-navy-soft)] font-semibold text-[var(--brand-navy)]'
-                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className="font-mono text-xs text-[var(--brand-crimson)]">
-                        {item.code}
-                      </span>
-                      <span>{item.label}</span>
-                    </span>
-                    {isActive ? (
-                      <span className="font-mono text-[11px] uppercase">Aktif</span>
-                    ) : null}
-                  </a>
-                )
-              })}
-
-              <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--border-rule)] pt-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false)
-                    onPrint()
-                  }}
-                  className="btn-outline w-full justify-center text-xs"
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeSection === item.id
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  tabIndex={mobileOpen ? 0 : -1}
+                  onClick={(e) => handleLinkClick(e, item.href)}
+                  aria-current={isActive ? 'location' : undefined}
+                  className={`flex min-h-[46px] items-center justify-between rounded px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-[var(--brand-navy-soft)] font-semibold text-[var(--brand-navy)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
                 >
-                  <PrinterIcon size={16} />
-                  <span>Cetak / Export PDF</span>
-                </button>
-                {session ? (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileOpen(false)
-                        onOpenDashboard()
-                      }}
-                      className="btn-primary flex-1 text-xs"
-                    >
-                      Dashboard ({session.name})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileOpen(false)
-                        onLogout()
-                      }}
-                      className="btn-outline text-xs"
-                    >
-                      Keluar
-                    </button>
-                  </div>
-                ) : (
+                  <span className="flex items-center gap-2.5">
+                    <span className="font-mono text-xs text-[var(--brand-crimson)]">
+                      {item.code}
+                    </span>
+                    <span>{item.label}</span>
+                  </span>
+                  {isActive ? (
+                    <span className="font-mono text-[11px] uppercase">Aktif</span>
+                  ) : null}
+                </a>
+              )
+            })}
+
+            <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--border-rule)] pt-3 sm:grid-cols-2">
+              <button
+                type="button"
+                tabIndex={mobileOpen ? 0 : -1}
+                onClick={() => {
+                  setMobileOpen(false)
+                  onPrint()
+                }}
+                className="btn-outline w-full justify-center text-xs"
+              >
+                <PrinterIcon size={16} />
+                <span>Cetak / Export PDF</span>
+              </button>
+              {session ? (
+                <div className="flex gap-2">
                   <button
                     type="button"
+                    tabIndex={mobileOpen ? 0 : -1}
                     onClick={() => {
                       setMobileOpen(false)
-                      onOpenLogin()
+                      onOpenDashboard()
                     }}
-                    className="btn-primary w-full text-xs"
+                    className="btn-primary flex-1 text-xs"
                   >
-                    Masuk Dashboard Anggota
+                    Dashboard ({session.name})
                   </button>
-                )}
-              </div>
-            </nav>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+                  <button
+                    type="button"
+                    tabIndex={mobileOpen ? 0 : -1}
+                    onClick={() => {
+                      setMobileOpen(false)
+                      onLogout()
+                    }}
+                    className="btn-outline text-xs"
+                  >
+                    Keluar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  tabIndex={mobileOpen ? 0 : -1}
+                  onClick={() => {
+                    setMobileOpen(false)
+                    onOpenLogin()
+                  }}
+                  className="btn-primary w-full text-xs"
+                >
+                  Masuk Dashboard Anggota
+                </button>
+              )}
+            </div>
+          </nav>
+        </div>
+      </div>
     </header>
   )
 }
+
+export default memo(Nav)

@@ -108,9 +108,12 @@
 
 @layer base {
   html {
-    scroll-behavior: smooth;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
+  }
+
+  html:not(.lenis) {
+    scroll-behavior: smooth;
   }
 
   html.lenis,
@@ -118,12 +121,22 @@
     height: auto;
   }
 
-  html.lenis.lenis-smooth {
+  html.lenis {
     scroll-behavior: auto !important;
   }
 
-  html.lenis.lenis-stopped {
-    overflow: hidden;
+  html.lenis:not(.lenis-autoToggle).lenis-stopped {
+    overflow: clip;
+  }
+
+  html.lenis [data-lenis-prevent],
+  html.lenis [data-lenis-prevent-wheel],
+  html.lenis [data-lenis-prevent-touch] {
+    overscroll-behavior: contain;
+  }
+
+  html.lenis.lenis-scrolling iframe {
+    pointer-events: none;
   }
 
   body {
@@ -132,7 +145,7 @@
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.65;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
@@ -513,6 +526,7 @@
 
   .timeline-node {
     position: relative;
+    contain: layout style;
   }
 
   .timeline-node::before {
@@ -536,6 +550,90 @@
 
   [data-theme="dark"] .footer-map-frame {
     filter: brightness(0.88) contrast(1.05);
+  }
+
+  /* Lightweight GPU-composited UI transitions (replaces heavy motion/react runtime) */
+  .disclosure-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease-out,
+      visibility 0ms linear 220ms;
+  }
+
+  .disclosure-panel[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+    transition:
+      grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms ease-out,
+      visibility 0ms linear 0ms;
+  }
+
+  .disclosure-panel > .disclosure-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  @keyframes uiFadeIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes uiModalIn {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes uiTabPanelIn {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 10px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .modal-backdrop-enter {
+    animation: uiFadeIn 160ms ease-out both;
+  }
+
+  .modal-card-enter {
+    animation: uiModalIn 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .tabpanel-enter {
+    animation: uiTabPanelIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes loadingBarFill {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  .loading-bar-fill {
+    transform-origin: left center;
+    animation: loadingBarFill 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 

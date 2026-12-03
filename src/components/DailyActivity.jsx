@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { gsap, refreshScrollTriggers } from '../lib/smoothScroll'
 import { byDate, fmtDateOnly, fmtDay, pad } from '../lib/utils'
 import ActivityCharts from './ActivityCharts'
@@ -17,6 +16,8 @@ const MONTHS_META = [
   { year: 2026, monthIndex: 10, label: 'November 2026', monthNum: 2 },
 ]
 const WEEKDAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']
+const INITIAL_VISIBLE_ENTRIES = 15
+const PAGE_STEP_ENTRIES = 20
 
 function CalendarMonth({ year, monthIndex, label, entriesByDate, onSelectDate }) {
   const firstDay = new Date(year, monthIndex, 1)
@@ -57,7 +58,7 @@ function CalendarMonth({ year, monthIndex, label, entriesByDate, onSelectDate })
               key={cell.dateStr}
               type="button"
               disabled={!hasEntries}
-              onClick={() => hasEntries && onSelectDate(cell.entries[0])}
+              onClick={() => hasEntries && onSelectDate(cell.entries)}
               className={`flex h-12 flex-col items-center justify-center rounded border text-xs transition-colors ${
                 hasEntries
                   ? 'border-[#8f181b] bg-[var(--brand-red-soft)] font-semibold text-[var(--text-primary)] hover:border-[#b88a2e] hover:bg-[var(--brand-gold-soft)]'
@@ -83,16 +84,27 @@ function CalendarMonth({ year, monthIndex, label, entriesByDate, onSelectDate })
   )
 }
 
-function TimelineEntry({ journal, member, index, onOpenDetail }) {
+const TimelineEntry = memo(function TimelineEntry({ journal, member, index, onOpenDetail }) {
   const [open, setOpen] = useState(index < 2)
-  const reduce = useReducedMotion()
+  const [hasOpened, setHasOpened] = useState(index < 2)
+
+  const toggleOpen = () => {
+    setHasOpened(true)
+    setOpen((v) => !v)
+  }
+
+  const handleTransitionEnd = (event) => {
+    if (event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
+      refreshScrollTriggers()
+    }
+  }
 
   return (
     <article className="timeline-node surface-card mb-3.5 overflow-hidden">
       <div className="flex items-start justify-between gap-3 p-4 md:p-5">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={toggleOpen}
           aria-expanded={open}
           className="flex flex-1 items-start justify-between gap-3 text-left"
         >
@@ -127,16 +139,16 @@ function TimelineEntry({ journal, member, index, onOpenDetail }) {
         </button>
       </div>
 
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.div
-            key="body"
-            initial={reduce ? false : { height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="overflow-hidden border-t border-[var(--border-rule)] bg-[var(--bg-elevated)]"
-          >
+      <div
+        data-open={open}
+        aria-hidden={!open}
+        onTransitionEnd={handleTransitionEnd}
+        className={`disclosure-panel bg-[var(--bg-elevated)] ${
+          open ? 'border-t border-[var(--border-rule)]' : ''
+        }`}
+      >
+        <div className="disclosure-inner">
+          {hasOpened ? (
             <div className="space-y-3 p-4 text-sm md:p-5">
               <div>
                 <div className="font-mono text-[11px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
@@ -168,6 +180,7 @@ function TimelineEntry({ journal, member, index, onOpenDetail }) {
                 </span>
                 <button
                   type="button"
+                  tabIndex={open ? 0 : -1}
                   onClick={() => onOpenDetail(journal)}
                   className="btn-ghost-sm text-xs"
                 >
@@ -175,14 +188,14 @@ function TimelineEntry({ journal, member, index, onOpenDetail }) {
                 </button>
               </div>
             </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+          ) : null}
+        </div>
+      </div>
     </article>
   )
-}
+})
 
-export default function DailyActivity({
+function DailyActivity({
   journals,
   members,
   isLoading,
@@ -198,23 +211,78 @@ export default function DailyActivity({
   const [memberFilter, setMemberFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [viewMode, setViewMode] = useState('timeline') // 'timeline' | 'table' | 'calendar'
-  const [selectedJournal, setSelectedJournal] = useState(null)
+  const [modalState, setModalState] = useState(null) // { entries: Journal[], index: number }
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_ENTRIES)
 
   const memberMap = useMemo(() => new Map(members.map((m) => [m.id, m])), [members])
 
   const sortedAll = useMemo(() => [...journals].sort(byDate), [journals])
 
+  const memberCounts = useMemo(() => {
+    const map = new Map()
+    for (const j of sortedAll) {
+      map.set(j.memberId, (map.get(j.memberId) || 0) + 1)
+    }
+    return map
+  }, [sortedAll])
+
+  const indexedJournals = useMemo(
+    () =>
+      sortedAll.map((j) => {
+        const memberName = memberMap.get(j.memberId)?.name || ''
+        return {
+          journal: j,
+          searchText: `${j.date} ${fmtDateOnly(j.date)} ${fmtDay(j.date)} ${j.title} ${j.desc} ${j.result || ''} ${j.category} ${memberName}`.toLowerCase(),
+        }
+      }),
+    [memberMap, sortedAll],
+  )
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return sortedAll.filter((j) => {
-      if (monthFilter && j.month !== monthFilter) return false
-      if (memberFilter !== 'all' && j.memberId !== memberFilter) return false
-      if (!q) return true
-      const memberName = memberMap.get(j.memberId)?.name || ''
-      const haystack = `${j.date} ${fmtDateOnly(j.date)} ${fmtDay(j.date)} ${j.title} ${j.desc} ${j.result || ''} ${j.category} ${memberName}`.toLowerCase()
-      return haystack.includes(q)
-    })
-  }, [memberFilter, memberMap, monthFilter, query, sortedAll])
+    const result = []
+    for (const item of indexedJournals) {
+      const j = item.journal
+      if (monthFilter && j.month !== monthFilter) continue
+      if (memberFilter !== 'all' && j.memberId !== memberFilter) continue
+      if (q && !item.searchText.includes(q)) continue
+      result.push(j)
+    }
+    return result
+  }, [indexedJournals, memberFilter, monthFilter, query])
+
+  const openSingleModal = useCallback((journal) => {
+    setModalState(journal ? { entries: [journal], index: 0 } : null)
+  }, [])
+
+  const openDateModal = useCallback((entries) => {
+    if (!Array.isArray(entries) || !entries.length) return
+    setModalState({ entries, index: 0 })
+  }, [])
+
+  const selectModalIndex = useCallback((nextIdx) => {
+    setModalState((prev) => (prev ? { ...prev, index: nextIdx } : null))
+  }, [])
+
+  const handleCloseModal = useCallback(() => setModalState(null), [])
+
+  const visibleJournals = useMemo(
+    () => filtered.slice(0, visibleLimit),
+    [filtered, visibleLimit],
+  )
+  const remainingCount = Math.max(0, filtered.length - visibleJournals.length)
+
+  // Reset paginasi saat filter / pencarian / tampilan berubah agar DOM tetap ringkas
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_ENTRIES)
+  }, [monthFilter, memberFilter, query, viewMode])
+
+  // Tampilkan seluruh entri terfilter saat pengguna mencetak / ekspor PDF
+  useEffect(() => {
+    const onBeforePrint = () => setVisibleLimit(Number.MAX_SAFE_INTEGER)
+    window.addEventListener('beforeprint', onBeforePrint)
+    return () => window.removeEventListener('beforeprint', onBeforePrint)
+  }, [])
 
   const entriesByDate = useMemo(() => {
     const map = new Map()
@@ -293,7 +361,7 @@ export default function DailyActivity({
 
   useEffect(() => {
     refreshScrollTriggers()
-  }, [viewMode, monthFilter, memberFilter, filtered.length])
+  }, [viewMode, monthFilter, memberFilter, filtered.length, visibleLimit])
 
   return (
     <section
@@ -476,7 +544,7 @@ export default function DailyActivity({
               Semua Tim ({sortedAll.length})
             </button>
             {members.map((m) => {
-              const count = sortedAll.filter((j) => j.memberId === m.id).length
+              const count = memberCounts.get(m.id) || 0
               return (
                 <button
                   key={m.id}
@@ -518,75 +586,153 @@ export default function DailyActivity({
           </div>
         ) : viewMode === 'timeline' ? (
           /* Mode 1: Interactive Timeline */
-          <div className="editorial-timeline">
-            {filtered.map((journal, index) => (
-              <TimelineEntry
-                key={journal.id}
-                journal={journal}
-                member={memberMap.get(journal.memberId)}
-                index={index}
-                onOpenDetail={setSelectedJournal}
-              />
-            ))}
-          </div>
+          <>
+            <div className="editorial-timeline">
+              {visibleJournals.map((journal, index) => (
+                <TimelineEntry
+                  key={journal.id}
+                  journal={journal}
+                  member={memberMap.get(journal.memberId)}
+                  index={index}
+                  onOpenDetail={openSingleModal}
+                />
+              ))}
+            </div>
+
+            {filtered.length > INITIAL_VISIBLE_ENTRIES ? (
+              <div className="no-print mt-6 flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--border-rule)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+                <span className="font-mono text-[var(--text-muted)]">
+                  Menampilkan <strong className="text-[var(--text-primary)]">{visibleJournals.length}</strong>{' '}
+                  dari <strong className="text-[var(--text-primary)]">{filtered.length}</strong> entri
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {remainingCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((n) => n + PAGE_STEP_ENTRIES)}
+                        className="btn-primary min-h-[40px] py-2 text-xs"
+                      >
+                        Tampilkan {Math.min(PAGE_STEP_ENTRIES, remainingCount)} Berikutnya
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit(filtered.length)}
+                        className="btn-outline min-h-[40px] py-2 text-xs"
+                      >
+                        Tampilkan Semua ({filtered.length})
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit(INITIAL_VISIBLE_ENTRIES)}
+                      className="btn-ghost-sm text-xs"
+                    >
+                      Ringkas ke {INITIAL_VISIBLE_ENTRIES} Entri Awal
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </>
         ) : viewMode === 'table' ? (
           /* Mode 2: Tabel Formal 5 Komponen Wajib */
-          <div className="surface-card overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b-2 border-[var(--border-strong)] bg-[var(--bg-subtle)] font-mono text-xs uppercase tracking-[0.04em] text-[var(--text-secondary)]">
-                  <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Hari</th>
-                  <th className="px-4 py-3">Aktivitas</th>
-                  <th className="px-4 py-3">Deskripsi</th>
-                  <th className="px-4 py-3">Hasil</th>
-                  <th className="no-print px-4 py-3 text-right">Rincian</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border-rule)]">
-                {filtered.map((journal) => {
-                  const m = memberMap.get(journal.memberId)
-                  return (
-                    <tr
-                      key={journal.id}
-                      className="align-top transition-colors hover:bg-[var(--bg-subtle)]/60"
+          <>
+            <div className="surface-card overflow-x-auto">
+              <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b-2 border-[var(--border-strong)] bg-[var(--bg-subtle)] font-mono text-xs uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                    <th className="px-4 py-3">Tanggal</th>
+                    <th className="px-4 py-3">Hari</th>
+                    <th className="px-4 py-3">Aktivitas</th>
+                    <th className="px-4 py-3">Deskripsi</th>
+                    <th className="px-4 py-3">Hasil</th>
+                    <th className="no-print px-4 py-3 text-right">Rincian</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-rule)]">
+                  {visibleJournals.map((journal) => {
+                    const m = memberMap.get(journal.memberId)
+                    return (
+                      <tr
+                        key={journal.id}
+                        className="align-top transition-colors hover:bg-[var(--bg-subtle)]/60"
+                      >
+                        <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs font-medium text-[var(--text-primary)]">
+                          {fmtDateOnly(journal.date)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-[var(--brand-crimson)]">
+                          {fmtDay(journal.date)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-[var(--text-primary)]">
+                            {journal.title}
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            <span className="status-pill status-neutral">{journal.category}</span>
+                            {m ? <span className="status-pill status-neutral">{m.name}</span> : null}
+                          </div>
+                        </td>
+                        <td className="max-w-[280px] px-4 py-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                          {journal.desc}
+                        </td>
+                        <td className="max-w-[240px] px-4 py-3.5 text-xs font-medium leading-relaxed text-[var(--text-primary)]">
+                          {journal.result}
+                        </td>
+                        <td className="no-print whitespace-nowrap px-4 py-3.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openSingleModal(journal)}
+                            className="btn-ghost-sm text-xs"
+                          >
+                            Detail
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {filtered.length > INITIAL_VISIBLE_ENTRIES ? (
+              <div className="no-print mt-5 flex flex-wrap items-center justify-between gap-3 rounded border border-[var(--border-rule)] bg-[var(--bg-surface)] px-4 py-3 text-xs">
+                <span className="font-mono text-[var(--text-muted)]">
+                  Menampilkan <strong className="text-[var(--text-primary)]">{visibleJournals.length}</strong>{' '}
+                  dari <strong className="text-[var(--text-primary)]">{filtered.length}</strong> baris
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {remainingCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit((n) => n + PAGE_STEP_ENTRIES)}
+                        className="btn-primary min-h-[40px] py-2 text-xs"
+                      >
+                        Tampilkan {Math.min(PAGE_STEP_ENTRIES, remainingCount)} Berikutnya
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit(filtered.length)}
+                        className="btn-outline min-h-[40px] py-2 text-xs"
+                      >
+                        Tampilkan Semua ({filtered.length})
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit(INITIAL_VISIBLE_ENTRIES)}
+                      className="btn-ghost-sm text-xs"
                     >
-                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs font-medium text-[var(--text-primary)]">
-                        {fmtDateOnly(journal.date)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-[var(--brand-crimson)]">
-                        {fmtDay(journal.date)}
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          {journal.title}
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-1.5">
-                          <span className="status-pill status-neutral">{journal.category}</span>
-                          {m ? <span className="status-pill status-neutral">{m.name}</span> : null}
-                        </div>
-                      </td>
-                      <td className="max-w-[280px] px-4 py-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                        {journal.desc}
-                      </td>
-                      <td className="max-w-[240px] px-4 py-3.5 text-xs font-medium leading-relaxed text-[var(--text-primary)]">
-                        {journal.result}
-                      </td>
-                      <td className="no-print whitespace-nowrap px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedJournal(journal)}
-                          className="btn-ghost-sm text-xs"
-                        >
-                          Detail
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                      Ringkas ke {INITIAL_VISIBLE_ENTRIES} Baris Awal
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </>
         ) : (
           /* Mode 3: Kalender Kegiatan Oktober & November 2026 (Poin Bonus) */
           <div className="space-y-4">
@@ -602,7 +748,7 @@ export default function DailyActivity({
                   monthIndex={m.monthIndex}
                   label={m.label}
                   entriesByDate={entriesByDate}
-                  onSelectDate={setSelectedJournal}
+                  onSelectDate={openDateModal}
                 />
               ))}
             </div>
@@ -610,12 +756,16 @@ export default function DailyActivity({
         )}
       </div>
 
-      {/* Modal Detail Aktivitas (Poin Bonus) */}
+      {/* Modal Detail Aktivitas (mendukung banyak entri pada 1 tanggal di Kalender) */}
       <ActivityModal
-        journal={selectedJournal}
-        member={selectedJournal ? memberMap.get(selectedJournal.memberId) : null}
-        onClose={() => setSelectedJournal(null)}
+        entries={modalState?.entries || []}
+        activeIndex={modalState?.index || 0}
+        memberMap={memberMap}
+        onSelectIndex={selectModalIndex}
+        onClose={handleCloseModal}
       />
     </section>
   )
 }
+
+export default memo(DailyActivity)

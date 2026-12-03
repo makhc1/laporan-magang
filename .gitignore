@@ -12,9 +12,6 @@ build/
 !.env.example
 *.local
 
-# Supabase
-supabase/
-
 # Vercel
 .vercel
 

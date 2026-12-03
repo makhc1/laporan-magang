@@ -1,8 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useReducedMotion } from 'motion/react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PKL_TOTAL_DAYS } from '../lib/pkl'
 import { HERO_TEAM_PHOTOS, SCHOOL_INFO } from '../data/seed'
-import { gsap } from '../lib/smoothScroll'
+import { gsap, usePrefersReducedMotion } from '../lib/smoothScroll'
 import { pad } from '../lib/utils'
 import { PrinterIcon } from './Icons'
 
@@ -47,7 +46,7 @@ function AnimatedCount({ value, suffix = '' }) {
   )
 }
 
-export default function Hero({
+function Hero({
   data,
   syncStatus,
   session,
@@ -61,9 +60,10 @@ export default function Hero({
   const bgLayerRef = useRef(null)
   const copyColRef = useRef(null)
   const cardColRef = useRef(null)
-  const reduce = useReducedMotion()
+  const reduce = usePrefersReducedMotion()
 
-  const { company, members, journals } = data
+  const { company, members, journals, documentations } = data
+  const photoCount = documentations?.photos?.length || 0
 
   const customHeroUrl = String(company.heroPhotoUrl || '').trim()
   const slides = customHeroUrl
@@ -72,20 +72,66 @@ export default function Hero({
 
   const [activeSlide, setActiveSlide] = useState(0)
   const [paused, setPaused] = useState(false)
+  const [inView, setInView] = useState(true)
+  const [tabVisible, setTabVisible] = useState(
+    () => (typeof document === 'undefined' ? true : !document.hidden),
+  )
+  // Lazy-mount slide 1..N setelah render awal agar tidak menghambat LCP slide 0
+  const [mountedSlides, setMountedSlides] = useState(() => [0])
 
   useEffect(() => {
     setActiveSlide(0)
+    setMountedSlides([0])
   }, [customHeroUrl])
 
+  // Pastikan slide aktif & slide berikutnya sudah dimuat sebelum transisi
   useEffect(() => {
-    if (reduce || paused || slides.length <= 1) return undefined
+    if (slides.length <= 1) return undefined
+    const nextIdx = (activeSlide + 1) % slides.length
+    setMountedSlides((prev) => {
+      if (prev.includes(activeSlide)) return prev
+      return [...prev, activeSlide]
+    })
+
+    const preloadNext = () => {
+      setMountedSlides((prev) => (prev.includes(nextIdx) ? prev : [...prev, nextIdx]))
+    }
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(preloadNext, { timeout: 2200 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const timer = window.setTimeout(preloadNext, 1600)
+    return () => window.clearTimeout(timer)
+  }, [activeSlide, slides.length])
+
+  // Hentikan rotasi slideshow saat Hero di luar viewport atau tab tidak aktif
+  useEffect(() => {
+    const section = sectionRef.current
+    if (!section || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(entry.isIntersecting),
+      { threshold: 0.05 },
+    )
+    observer.observe(section)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const onVisibility = () => setTabVisible(!document.hidden)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
+  useEffect(() => {
+    if (reduce || paused || !inView || !tabVisible || slides.length <= 1) return undefined
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % slides.length)
     }, 6000)
     return () => window.clearInterval(timer)
-  }, [paused, reduce, slides.length])
+  }, [paused, reduce, inView, tabVisible, slides.length])
 
-  // Koreografi masuk GSAP + Multi-Layer Parallax ScrollTrigger
+  // Koreografi masuk GSAP + Multi-Layer Parallax ScrollTrigger (single matchMedia, scrub 1:1 dengan Lenis)
   useLayoutEffect(() => {
     const section = sectionRef.current
     if (!section) return undefined
@@ -133,7 +179,7 @@ export default function Hero({
             '-=0.35',
           )
 
-        // 2. Parallax layer 1: Background foto landscape bergerak lebih lambat dari scroll
+        // 2. Parallax layer 1: Background foto landscape sinkron langsung dengan Lenis
         if (bgLayerRef.current) {
           gsap.fromTo(
             bgLayerRef.current,
@@ -151,43 +197,46 @@ export default function Hero({
             },
           )
         }
+      }, section)
 
-        // 3. Parallax layer 2 & 3 (desktop): pemisahan kedalaman kolom kiri & kartu kanan
-        const desktopMm = gsap.matchMedia()
-        desktopMm.add('(min-width: 1024px)', () => {
-          if (copyColRef.current) {
-            gsap.fromTo(
-              copyColRef.current,
-              { y: 0 },
-              {
-                y: -26,
-                ease: 'none',
-                scrollTrigger: {
-                  trigger: section,
-                  start: 'top top',
-                  end: 'bottom top',
-                  scrub: 0.6,
-                },
+      return () => ctx.revert()
+    })
+
+    // 3. Parallax layer 2 & 3 (desktop): terdaftar pada matchMedia yang sama agar bersih saat unmount/StrictMode
+    mm.add('(prefers-reduced-motion: no-preference) and (min-width: 1024px)', () => {
+      const ctx = gsap.context(() => {
+        if (copyColRef.current) {
+          gsap.fromTo(
+            copyColRef.current,
+            { y: 0 },
+            {
+              y: -24,
+              ease: 'none',
+              scrollTrigger: {
+                trigger: section,
+                start: 'top top',
+                end: 'bottom top',
+                scrub: true,
               },
-            )
-          }
-          if (cardColRef.current) {
-            gsap.fromTo(
-              cardColRef.current,
-              { y: 0 },
-              {
-                y: 22,
-                ease: 'none',
-                scrollTrigger: {
-                  trigger: section,
-                  start: 'top top',
-                  end: 'bottom top',
-                  scrub: 0.6,
-                },
+            },
+          )
+        }
+        if (cardColRef.current) {
+          gsap.fromTo(
+            cardColRef.current,
+            { y: 0 },
+            {
+              y: 20,
+              ease: 'none',
+              scrollTrigger: {
+                trigger: section,
+                start: 'top top',
+                end: 'bottom top',
+                scrub: true,
               },
-            )
-          }
-        })
+            },
+          )
+        }
       }, section)
 
       return () => ctx.revert()
@@ -205,6 +254,11 @@ export default function Hero({
         ? 'Memuat sinkronisasi data...'
         : 'Mode Lokal Browser (Siap Offline)'
 
+  const handleSelectSlide = (idx) => {
+    setMountedSlides((prev) => (prev.includes(idx) ? prev : [...prev, idx]))
+    setActiveSlide(idx)
+  }
+
   return (
     <section
       id="beranda"
@@ -216,22 +270,29 @@ export default function Hero({
         <div
           ref={bgLayerRef}
           data-parallax="hero-bg"
-          className="absolute inset-0 will-change-transform"
+          className="absolute inset-0"
         >
-          {slides.map((slide, idx) => (
-            <img
-              key={slide.src}
-              src={slide.src}
-              alt=""
-              width="1280"
-              height="720"
-              fetchPriority={idx === 0 ? 'high' : 'auto'}
-              decoding="async"
-              className={`absolute inset-0 h-full w-full object-cover object-center ${
-                reduce ? '' : 'transition-opacity duration-700 ease-out'
-              } ${idx === activeSlide ? 'opacity-100' : 'opacity-0'}`}
-            />
-          ))}
+          {slides.map((slide, idx) => {
+            if (!mountedSlides.includes(idx) && idx !== activeSlide) return null
+            const isPrimary = idx === 0
+            return (
+              <img
+                key={slide.src}
+                src={slide.src}
+                srcSet={slide.srcSet}
+                sizes="100vw"
+                alt=""
+                width="1280"
+                height="720"
+                loading={isPrimary ? 'eager' : 'lazy'}
+                fetchPriority={isPrimary ? 'high' : 'low'}
+                decoding={isPrimary ? 'sync' : 'async'}
+                className={`absolute inset-0 h-full w-full object-cover object-center ${
+                  reduce ? '' : 'transition-opacity duration-700 ease-out'
+                } ${idx === activeSlide ? 'opacity-100' : 'opacity-0'}`}
+              />
+            )
+          })}
         </div>
         <div className="hero-photo-scrim absolute inset-0" />
         <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[var(--bg-canvas)]/55 via-[var(--bg-canvas)]/20 to-transparent" />
@@ -252,7 +313,7 @@ export default function Hero({
 
         <div className="grid items-start gap-10 lg:grid-cols-12 lg:gap-12">
           {/* Kolom kiri: Judul utama editorial dan ringkasan laporan */}
-          <div ref={copyColRef} data-parallax="hero-copy" className="lg:col-span-7 will-change-transform">
+          <div ref={copyColRef} data-parallax="hero-copy" className="lg:col-span-7">
             <p
               data-gsap="hero-item"
               className="mb-3 font-mono text-xs font-semibold uppercase tracking-[0.06em] text-[var(--brand-red)]"
@@ -274,7 +335,7 @@ export default function Hero({
               Arsip kegiatan Praktik Kerja Lapangan (PKL) selama dua bulan oleh lima peserta
               didik kelas XI RPL di {company.name}, {company.parentInstitution}. Website ini
               merangkum profil instansi penempatan, jurnal kegiatan harian terverifikasi,
-              ketentuan dokumentasi terbatas instansi, serta portofolio kompetensi seluruh anggota tim.
+              dokumentasi foto dan video berizin, serta portofolio kompetensi seluruh anggota tim.
             </p>
 
             {/* Aksi spesifik kontekstual (R-15) */}
@@ -344,84 +405,84 @@ export default function Hero({
           <div
             ref={cardColRef}
             data-parallax="hero-card"
-            className="lg:col-span-5 will-change-transform"
+            className="lg:col-span-5"
           >
             <aside
               data-gsap="hero-card"
               className="surface-card card-ceremonial-top bg-[var(--bg-surface)]/95 p-6"
               aria-label="Ringkasan identitas laporan"
             >
-            <div className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border-rule)] pb-3">
-              <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
-                Lembar Identitas Laporan
-              </h2>
-              <span className="font-mono text-[11px] font-semibold text-[var(--brand-gold-text)]">
-                TA 2026
-              </span>
-            </div>
+              <div className="mb-4 flex items-center justify-between gap-2 border-b border-[var(--border-rule)] pb-3">
+                <h2 className="font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  Lembar Identitas Laporan
+                </h2>
+                <span className="font-mono text-[11px] font-semibold text-[var(--brand-gold-text)]">
+                  TA 2026
+                </span>
+              </div>
 
-            <dl className="divide-y divide-[var(--border-rule)] text-sm">
-              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
-                <dt className="font-mono text-xs text-[var(--text-muted)]">Instansi</dt>
-                <dd className="font-medium text-[var(--text-primary)]">{company.shortName}</dd>
-              </div>
-              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
-                <dt className="font-mono text-xs text-[var(--text-muted)]">Alamat</dt>
-                <dd className="text-[var(--text-secondary)]">{company.address}</dd>
-              </div>
-              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
-                <dt className="font-mono text-xs text-[var(--text-muted)]">Sekolah</dt>
-                <dd className="text-[var(--text-secondary)]">
-                  {SCHOOL_INFO.name} ({SCHOOL_INFO.grade})
-                </dd>
-              </div>
-              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
-                <dt className="font-mono text-xs text-[var(--text-muted)]">Periode</dt>
-                <dd className="text-[var(--text-secondary)]">
-                  1 Oktober - 30 November 2026 ({PKL_TOTAL_DAYS} hari kerja)
-                </dd>
-              </div>
-              <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
-                <dt className="font-mono text-xs text-[var(--text-muted)]">Penyimpanan</dt>
-                <dd className="font-mono text-xs text-[var(--brand-forest)]">{statusText}</dd>
-              </div>
-            </dl>
+              <dl className="divide-y divide-[var(--border-rule)] text-sm">
+                <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                  <dt className="font-mono text-xs text-[var(--text-muted)]">Instansi</dt>
+                  <dd className="font-medium text-[var(--text-primary)]">{company.shortName}</dd>
+                </div>
+                <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                  <dt className="font-mono text-xs text-[var(--text-muted)]">Alamat</dt>
+                  <dd className="text-[var(--text-secondary)]">{company.address}</dd>
+                </div>
+                <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                  <dt className="font-mono text-xs text-[var(--text-muted)]">Sekolah</dt>
+                  <dd className="text-[var(--text-secondary)]">
+                    {SCHOOL_INFO.name} ({SCHOOL_INFO.grade})
+                  </dd>
+                </div>
+                <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                  <dt className="font-mono text-xs text-[var(--text-muted)]">Periode</dt>
+                  <dd className="text-[var(--text-secondary)]">
+                    1 Oktober - 30 November 2026 ({PKL_TOTAL_DAYS} hari kerja)
+                  </dd>
+                </div>
+                <div className="grid grid-cols-[110px_1fr] gap-2 py-2.5">
+                  <dt className="font-mono text-xs text-[var(--text-muted)]">Penyimpanan</dt>
+                  <dd className="font-mono text-xs text-[var(--brand-forest)]">{statusText}</dd>
+                </div>
+              </dl>
 
-            {/* Rekap angka nyata berbasis data aplikasi */}
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--border-rule)] pt-5">
-              <div className="subtle-panel px-3.5 py-3">
-                <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
-                  <AnimatedCount value={journals.length} />
+              {/* Rekap angka nyata berbasis data aplikasi */}
+              <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--border-rule)] pt-5">
+                <div className="subtle-panel px-3.5 py-3">
+                  <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
+                    <AnimatedCount value={journals.length} />
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Entri Daily Activity
+                  </div>
                 </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Entri Daily Activity
+                <div className="subtle-panel px-3.5 py-3">
+                  <div className="font-serif text-2xl font-bold text-[var(--brand-red)]">
+                    <AnimatedCount value={photoCount} suffix=" + 1" />
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Foto &amp; Video Berizin
+                  </div>
+                </div>
+                <div className="subtle-panel px-3.5 py-3">
+                  <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
+                    <AnimatedCount value={members.length} />
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Siswa Peserta PKL
+                  </div>
+                </div>
+                <div className="subtle-panel px-3.5 py-3">
+                  <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
+                    <AnimatedCount value={PKL_TOTAL_DAYS} />
+                  </div>
+                  <div className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Hari Kerja Okt-Nov
+                  </div>
                 </div>
               </div>
-              <div className="subtle-panel px-3.5 py-3">
-                <div className="font-serif text-2xl font-bold text-[var(--brand-red)]">
-                  Restricted
-                </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Dokumentasi Area Gedung
-                </div>
-              </div>
-              <div className="subtle-panel px-3.5 py-3">
-                <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
-                  <AnimatedCount value={members.length} />
-                </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Siswa Peserta PKL
-                </div>
-              </div>
-              <div className="subtle-panel px-3.5 py-3">
-                <div className="font-serif text-2xl font-bold text-[var(--text-primary)]">
-                  <AnimatedCount value={PKL_TOTAL_DAYS} />
-                </div>
-                <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Hari Kerja Okt-Nov
-                </div>
-              </div>
-            </div>
             </aside>
           </div>
         </div>
@@ -448,7 +509,7 @@ export default function Hero({
                     <button
                       key={slide.src}
                       type="button"
-                      onClick={() => setActiveSlide(idx)}
+                      onClick={() => handleSelectSlide(idx)}
                       aria-label={`Tampilkan foto latar ${idx + 1}: ${slide.label}`}
                       aria-pressed={isActive}
                       className={`min-h-[36px] min-w-[36px] rounded border px-2 font-mono text-xs font-semibold transition-colors ${
@@ -483,3 +544,5 @@ export default function Hero({
     </section>
   )
 }
+
+export default memo(Hero)

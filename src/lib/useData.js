@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BUILD, seed } from '../data/seed'
+import { deriveJournalResult, LEGACY_RESULT_FALLBACK } from './utils'
 import {
   clearJournalsAndProjects,
   deleteJournalById,
   deleteMemberById,
   deleteProjectById,
   fetchSupabaseData,
+  getSupabaseClient,
   insertMember,
   isExtendedTablesEnabled,
   isSupabaseConfigured,
-  supabase,
   syncAllToSupabase,
   updateMemberPassword,
   updateMemberProfile,
@@ -27,6 +28,80 @@ const cleanNis = (value) => {
   return text === '[ISI NIS]' ? '' : text
 }
 
+const normalizeLogoUrl = (url, fallback) => {
+  if (!url || url === '/logo-kemhan.png') return fallback
+  return url
+}
+
+const normalizeAddress = (address, fallback) => {
+  const text = String(address || '').trim()
+  if (!text || text === 'Jl. Tanah Abang Timur, Jakarta Pusat') return fallback
+  return text
+}
+
+const normalizeSupervisorName = (name, fallback) => {
+  const text = String(name || '').trim()
+  if (!text || text === 'Pembimbing Lapangan Setditjen Kuathan' || text.includes('[ISI')) {
+    return fallback
+  }
+  return text
+}
+
+const normalizeSupervisorTitle = (title, fallback) => {
+  const text = String(title || '').trim()
+  if (
+    !text ||
+    text === 'Subbagian Data dan Informasi' ||
+    text === 'Pembimbing Industri · Subbagian Data dan Informasi' ||
+    text.includes('[ISI')
+  ) {
+    return fallback
+  }
+  return text
+}
+
+const normalizeSupervisorUnit = (unit, fallback) => {
+  const text = String(unit || '').trim()
+  if (
+    !text ||
+    text === 'Sekretariat Direktorat Jenderal (Setditjen) Kuathan Kemhan RI' ||
+    text.includes('[ISI')
+  ) {
+    return fallback
+  }
+  return text
+}
+
+const resolveFullName = (candidate, nickname, seedFullName) => {
+  const clean = String(candidate || '').trim()
+  if (clean && clean.toLowerCase() !== String(nickname || '').trim().toLowerCase()) {
+    return clean
+  }
+  return seedFullName || clean || nickname || ''
+}
+
+const resolveDocumentations = (candidate, baseDocs) => {
+  if (!candidate || !Array.isArray(candidate.photos) || !candidate.photos.length) {
+    return baseDocs
+  }
+  // Upgrade otomatis dari cache lama yang seluruh fotonya masih kosong (placeholder ARS-01..10)
+  const hasAnyImage = candidate.photos.some((p) => Boolean(String(p?.imageUrl || '').trim()))
+  if (!hasAnyImage) {
+    return baseDocs
+  }
+  const candidateVideo = candidate.video || {}
+  const videoUrl = String(candidateVideo.videoUrl || '').trim() || baseDocs.video.videoUrl
+  return {
+    photos: candidate.photos,
+    video: {
+      ...baseDocs.video,
+      ...candidateVideo,
+      videoUrl,
+      posterUrl: candidateVideo.posterUrl || baseDocs.video.posterUrl,
+    },
+  }
+}
+
 function readLocalState() {
   const base = seed()
   try {
@@ -39,13 +114,15 @@ function readLocalState() {
     const members =
       Array.isArray(parsed.members) && parsed.members.length
         ? parsed.members.map((m) => {
+            const seedMember = seedMembersMap.get(m.id) || {}
             const mergedMember = {
-              ...(seedMembersMap.get(m.id) || {}),
+              ...seedMember,
               ...m,
             }
             return {
               ...mergedMember,
-              nis: cleanNis(mergedMember.nis),
+              fullName: resolveFullName(m.fullName, mergedMember.name, seedMember.fullName),
+              nis: cleanNis(m.nis) || cleanNis(seedMember.nis),
             }
           })
         : base.members
@@ -55,19 +132,33 @@ function readLocalState() {
         ? {
             ...base.company,
             ...parsed.company,
-            logoUrl: parsed.company.logoUrl || base.company.logoUrl,
+            address: normalizeAddress(parsed.company.address, base.company.address),
+            logoUrl: normalizeLogoUrl(parsed.company.logoUrl, base.company.logoUrl),
+            supervisorName: normalizeSupervisorName(
+              parsed.company.supervisorName,
+              base.company.supervisorName,
+            ),
+            supervisorTitle: normalizeSupervisorTitle(
+              parsed.company.supervisorTitle,
+              base.company.supervisorTitle,
+            ),
+            supervisorUnit: normalizeSupervisorUnit(
+              parsed.company.supervisorUnit,
+              base.company.supervisorUnit,
+            ),
           }
         : base.company,
       members,
-      journals: Array.isArray(parsed.journals) ? parsed.journals : base.journals,
+      journals: Array.isArray(parsed.journals)
+        ? parsed.journals.map((j) => {
+            const rawRes = String(j?.result || '').trim()
+            return rawRes && rawRes !== LEGACY_RESULT_FALLBACK
+              ? j
+              : { ...j, result: deriveJournalResult(j) }
+          })
+        : base.journals,
       projects: Array.isArray(parsed.projects) ? parsed.projects : base.projects,
-      documentations:
-        parsed.documentations && Array.isArray(parsed.documentations.photos)
-          ? {
-              photos: parsed.documentations.photos,
-              video: { ...base.documentations.video, ...(parsed.documentations.video || {}) },
-            }
-          : base.documentations,
+      documentations: resolveDocumentations(parsed.documentations, base.documentations),
     }
   } catch {
     return base
@@ -107,18 +198,33 @@ export function useData() {
     const base = seed()
 
     const localMembersMap = new Map(local.members.map((m) => [m.id, m]))
+    const seedMembersMap = new Map(base.members.map((m) => [m.id, m]))
     const mergedMembers = remote.members?.length
       ? remote.members.map((rm) => {
           const lm = localMembersMap.get(rm.id) || {}
+          const sm = seedMembersMap.get(rm.id) || {}
           return {
+            ...sm,
             ...lm,
             ...rm,
-            fullName: rm.fullName || lm.fullName || rm.name,
-            nis: cleanNis(rm.nis) || cleanNis(lm.nis),
-            photoUrl: rm.photoUrl || lm.photoUrl || '',
-            competencies: rm.competencies?.length ? rm.competencies : lm.competencies || [],
-            tools: rm.tools?.length ? rm.tools : lm.tools || [],
-            experience: rm.experience || lm.experience || '',
+            fullName: resolveFullName(
+              rm.fullName,
+              rm.name,
+              resolveFullName(lm.fullName, rm.name, sm.fullName),
+            ),
+            nis: cleanNis(rm.nis) || cleanNis(lm.nis) || cleanNis(sm.nis),
+            photoUrl: rm.photoUrl || lm.photoUrl || sm.photoUrl || '',
+            competencies: rm.competencies?.length
+              ? rm.competencies
+              : lm.competencies?.length
+                ? lm.competencies
+                : sm.competencies || [],
+            tools: rm.tools?.length
+              ? rm.tools
+              : lm.tools?.length
+                ? lm.tools
+                : sm.tools || [],
+            experience: rm.experience || lm.experience || sm.experience || '',
             social:
               rm.social && Object.values(rm.social).some(Boolean)
                 ? rm.social
@@ -133,12 +239,16 @@ export function useData() {
     const mergedJournals = remote.journals?.length
       ? remote.journals.map((rj) => {
           const lj = localJournalsMap.get(rj.id)
+          const localHasCustom =
+            lj?.result && lj.result !== LEGACY_RESULT_FALLBACK && lj.title === rj.title
           return {
             ...rj,
             result:
-              rj.result && rj.result !== 'Tersimpan sebagai keluaran kegiatan harian.'
+              rj.result && rj.result !== LEGACY_RESULT_FALLBACK
                 ? rj.result
-                : lj?.result || rj.result,
+                : localHasCustom
+                  ? lj.result
+                  : deriveJournalResult(rj),
           }
         })
       : local.journals
@@ -148,9 +258,25 @@ export function useData() {
     const mergedCompany = {
       ...base.company,
       ...rawCompany,
-      logoUrl: rawCompany?.logoUrl || base.company.logoUrl,
+      address: normalizeAddress(rawCompany?.address, base.company.address),
+      logoUrl: normalizeLogoUrl(rawCompany?.logoUrl, base.company.logoUrl),
+      supervisorName: normalizeSupervisorName(
+        rawCompany?.supervisorName,
+        base.company.supervisorName,
+      ),
+      supervisorTitle: normalizeSupervisorTitle(
+        rawCompany?.supervisorTitle,
+        base.company.supervisorTitle,
+      ),
+      supervisorUnit: normalizeSupervisorUnit(
+        rawCompany?.supervisorUnit,
+        base.company.supervisorUnit,
+      ),
     }
-    const mergedDocs = remote.documentations || local.documentations || base.documentations
+    const mergedDocs = resolveDocumentations(
+      remote.documentations || local.documentations,
+      base.documentations,
+    )
 
     return {
       company: mergedCompany,
@@ -163,7 +289,7 @@ export function useData() {
 
   const refresh = useCallback(
     async ({ silent = false } = {}) => {
-      if (!configured || !supabase) {
+      if (!configured) {
         setSyncStatus('local')
         setSyncError(null)
         setIsLoading(false)
@@ -197,14 +323,16 @@ export function useData() {
   )
 
   useEffect(() => {
-    if (!configured || !supabase) {
+    if (!configured) {
       setSyncStatus('local')
       setIsLoading(false)
-      return
+      return undefined
     }
 
     let isMounted = true
     let realtimeTimer = null
+    let activeClient = null
+    let activeChannel = null
 
     refresh()
 
@@ -220,32 +348,42 @@ export function useData() {
       }, 200)
     }
 
-    let channel = supabase
-      .channel('kuathan-pkl-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'journals' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, scheduleRealtimeRefresh)
+    getSupabaseClient()
+      .then((client) => {
+        if (!isMounted || !client) return
+        activeClient = client
+        let channel = client
+          .channel('kuathan-pkl-live')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'journals' }, scheduleRealtimeRefresh)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, scheduleRealtimeRefresh)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, scheduleRealtimeRefresh)
 
-    if (isExtendedTablesEnabled()) {
-      channel = channel
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'company_profile' },
-          scheduleRealtimeRefresh,
-        )
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'documentations' },
-          scheduleRealtimeRefresh,
-        )
-    }
+        if (isExtendedTablesEnabled()) {
+          channel = channel
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'company_profile' },
+              scheduleRealtimeRefresh,
+            )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'documentations' },
+              scheduleRealtimeRefresh,
+            )
+        }
 
-    channel.subscribe()
+        activeChannel = channel.subscribe()
+      })
+      .catch(() => {
+        /* fallback lokal sudah ditangani oleh refresh() */
+      })
 
     return () => {
       isMounted = false
       if (realtimeTimer) window.clearTimeout(realtimeTimer)
-      supabase.removeChannel(channel)
+      if (activeClient && activeChannel) {
+        activeClient.removeChannel(activeChannel)
+      }
     }
   }, [commitData, configured, mergeRemoteWithLocal, refresh])
 
@@ -518,7 +656,7 @@ export function useData() {
           ? {
               ...base.company,
               ...next.company,
-              logoUrl: next.company.logoUrl || base.company.logoUrl,
+              logoUrl: normalizeLogoUrl(next.company.logoUrl, base.company.logoUrl),
             }
           : dataRef.current.company,
         members: Array.isArray(next.members) && next.members.length ? next.members : dataRef.current.members,

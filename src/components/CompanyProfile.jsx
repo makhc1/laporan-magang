@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { gsap } from '../lib/smoothScroll'
 import { ExternalLinkIcon } from './Icons'
 
-export default function CompanyProfile({ company, session, onOpenDashboard }) {
+function CompanyProfile({ company, session, onOpenDashboard }) {
   const sectionRef = useRef(null)
   const isSupervisorPlaceholder =
     company.supervisorPlaceholder ||
@@ -76,26 +76,29 @@ export default function CompanyProfile({ company, session, onOpenDashboard }) {
             },
           })
         }
+      }, section)
 
+      return () => ctx.revert()
+    })
+
+    mm.add('(prefers-reduced-motion: no-preference) and (min-width: 1024px)', () => {
+      const ctx = gsap.context(() => {
         const eselonLead = section.querySelector('[data-parallax="eselon-lead"]')
         if (eselonLead) {
-          const desktopMm = gsap.matchMedia()
-          desktopMm.add('(min-width: 1024px)', () => {
-            gsap.fromTo(
-              eselonLead,
-              { y: 12 },
-              {
-                y: -10,
-                ease: 'none',
-                scrollTrigger: {
-                  trigger: eselonLead,
-                  start: 'top bottom',
-                  end: 'bottom top',
-                  scrub: 0.6,
-                },
+          gsap.fromTo(
+            eselonLead,
+            { y: 12 },
+            {
+              y: -10,
+              ease: 'none',
+              scrollTrigger: {
+                trigger: eselonLead,
+                start: 'top bottom',
+                end: 'bottom top',
+                scrub: true,
               },
-            )
-          })
+            },
+          )
         }
       }, section)
 
@@ -146,6 +149,7 @@ export default function CompanyProfile({ company, session, onOpenDashboard }) {
                     alt={`Logo resmi ${company.parentInstitution || company.shortName}`}
                     width="72"
                     height="72"
+                    loading="lazy"
                     decoding="async"
                     className="h-[72px] w-[72px] shrink-0 object-contain"
                   />
@@ -225,6 +229,17 @@ export default function CompanyProfile({ company, session, onOpenDashboard }) {
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--brand-navy)] transition-colors hover:bg-[var(--brand-navy-soft)]"
                       >
                         <span>YouTube Kemhan RI</span>
+                        <ExternalLinkIcon size={13} />
+                      </a>
+                    ) : null}
+                    {company.instagram ? (
+                      <a
+                        href={company.instagram}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--brand-navy)] transition-colors hover:bg-[var(--brand-navy-soft)]"
+                      >
+                        <span>Instagram Kemhan RI</span>
                         <ExternalLinkIcon size={13} />
                       </a>
                     ) : null}
@@ -341,7 +356,7 @@ export default function CompanyProfile({ company, session, onOpenDashboard }) {
               {company.orgStructure?.[0] ? (
                 <div
                   data-parallax="eselon-lead"
-                  className="mb-4 rounded border-2 border-[#8f181b] bg-[var(--brand-red-soft)] p-4 will-change-transform"
+                  className="mb-4 rounded border-2 border-[#8f181b] bg-[var(--brand-red-soft)] p-4"
                 >
                   <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--brand-red)]">
                     {company.orgStructure[0].code} · Pimpinan Eselon I
@@ -384,3 +399,5 @@ export default function CompanyProfile({ company, session, onOpenDashboard }) {
     </section>
   )
 }
+
+export default memo(CompanyProfile)

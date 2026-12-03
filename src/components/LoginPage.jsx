@@ -47,7 +47,7 @@ export default function LoginPage({ members = [], logoUrl, onSuccess, onCancel }
         <div className="flex items-center justify-between gap-4 border-b border-[var(--border-rule)] pb-4">
           <div className="flex items-center gap-3">
             <img
-              src={logoUrl || '/logo-kemhan.png'}
+              src={logoUrl || '/logo-kemhan.webp'}
               alt="Logo Kementerian Pertahanan RI"
               width="40"
               height="40"

@@ -1,8 +1,8 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { PKL_TOTAL_DAYS } from '../lib/pkl'
 import { gsap } from '../lib/smoothScroll'
 
-export default function ActivityCharts({ journals }) {
+function ActivityCharts({ journals }) {
   const rootRef = useRef(null)
 
   const stats = useMemo(() => {
@@ -188,3 +188,5 @@ export default function ActivityCharts({ journals }) {
     </div>
   )
 }
+
+export default memo(ActivityCharts)

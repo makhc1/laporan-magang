@@ -1,17 +1,36 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { generateQrMatrix } from '../lib/qrcode'
 
-export default function QrCodeCard({ url, compact = false }) {
+function QrCodeCard({ url, compact = false }) {
   const [copied, setCopied] = useState(false)
 
   const targetUrl =
     url ||
-    (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://www.kemhan.go.id/kuathan')
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : 'https://www.kemhan.go.id/kuathan')
 
-  const matrix = useMemo(() => generateQrMatrix(targetUrl), [targetUrl])
-  const count = matrix.length
-  const quiet = 2
-  const viewSize = count + quiet * 2
+  const { viewSize, pathData } = useMemo(() => {
+    const matrix = generateQrMatrix(targetUrl)
+    const quiet = 2
+    const size = matrix.length + quiet * 2
+    // Gabungkan seluruh modul gelap menjadi 1 <path> (menghemat ~500 node SVG DOM)
+    const parts = []
+    for (let r = 0; r < matrix.length; r += 1) {
+      const row = matrix[r]
+      let c = 0
+      while (c < row.length) {
+        if (!row[c]) {
+          c += 1
+          continue
+        }
+        const start = c
+        while (c < row.length && row[c]) c += 1
+        parts.push(`M${start + quiet},${r + quiet}h${c - start}v1h-${c - start}z`)
+      }
+    }
+    return { viewSize: size, pathData: parts.join('') }
+  }, [targetUrl])
 
   const handleCopy = async () => {
     try {
@@ -43,20 +62,7 @@ export default function QrCodeCard({ url, compact = false }) {
           className="block"
         >
           <rect width={viewSize} height={viewSize} fill="#ffffff" />
-          {matrix.map((row, r) =>
-            row.map((dark, c) =>
-              dark ? (
-                <rect
-                  key={`${r}-${c}`}
-                  x={c + quiet}
-                  y={r + quiet}
-                  width="1"
-                  height="1"
-                  fill="#14191f"
-                />
-              ) : null,
-            ),
-          )}
+          <path d={pathData} fill="#14191f" />
         </svg>
       </div>
 
@@ -81,3 +87,5 @@ export default function QrCodeCard({ url, compact = false }) {
     </div>
   )
 }
+
+export default memo(QrCodeCard)

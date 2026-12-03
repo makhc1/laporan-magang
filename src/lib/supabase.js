@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { deriveJournalResult, LEGACY_RESULT_FALLBACK } from './utils'
 
 const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {}
 
@@ -45,11 +45,24 @@ export function getSupabaseConfigError() {
 
 export const isSupabaseConfigured = () => getSupabaseConfigError() === null
 
-export const supabase = isSupabaseConfigured()
-  ? createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: false },
-    })
-  : null
+let supabaseClientPromise = null
+
+export async function getSupabaseClient() {
+  if (!isSupabaseConfigured()) return null
+  if (!supabaseClientPromise) {
+    supabaseClientPromise = import('@supabase/supabase-js')
+      .then(({ createClient }) =>
+        createClient(supabaseUrl, supabaseKey, {
+          auth: { persistSession: false },
+        }),
+      )
+      .catch((err) => {
+        supabaseClientPromise = null
+        throw err
+      })
+  }
+  return supabaseClientPromise
+}
 
 export function formatSupabaseError(error) {
   if (!error) return 'Terjadi kesalahan saat menghubungi Supabase.'
@@ -231,19 +244,29 @@ export const mappers = {
       status: j.status || 'Selesai',
       is_draft: Boolean(j.isDraft),
     }),
-    fromDb: (row) => ({
-      id: row.id,
-      memberId: row.member_id,
-      date: typeof row.date === 'string' ? row.date.slice(0, 10) : row.date,
-      month: Number(row.month ?? 0),
-      category: row.category || 'Pengembangan',
-      title: row.title,
-      desc: row.desc,
-      result: row.result || 'Tersimpan sebagai keluaran kegiatan harian.',
-      photo: row.photo || 'none',
-      status: row.status || 'Selesai',
-      isDraft: Boolean(row.is_draft),
-    }),
+    fromDb: (row) => {
+      const rawResult = String(row.result || '').trim()
+      return {
+        id: row.id,
+        memberId: row.member_id,
+        date: typeof row.date === 'string' ? row.date.slice(0, 10) : row.date,
+        month: Number(row.month ?? 0),
+        category: row.category || 'Pengembangan',
+        title: row.title,
+        desc: row.desc,
+        result:
+          rawResult && rawResult !== LEGACY_RESULT_FALLBACK
+            ? rawResult
+            : deriveJournalResult({
+                title: row.title,
+                desc: row.desc,
+                category: row.category,
+              }),
+        photo: row.photo || 'none',
+        status: row.status || 'Selesai',
+        isDraft: Boolean(row.is_draft),
+      }
+    },
   },
   project: {
     toDb: (p) => ({
@@ -267,17 +290,26 @@ export const mappers = {
   },
 }
 
-function ensureClient() {
-  if (!supabase) {
-    return { client: null, error: getSupabaseConfigError() }
+async function ensureClient() {
+  const cfgError = getSupabaseConfigError()
+  if (cfgError) {
+    return { client: null, error: cfgError }
   }
-  return { client: supabase, error: null }
+  try {
+    const client = await getSupabaseClient()
+    if (!client) {
+      return { client: null, error: getSupabaseConfigError() }
+    }
+    return { client, error: null }
+  } catch (err) {
+    return { client: null, error: formatSupabaseError(err) }
+  }
 }
 
 let inFlightFetch = null
 
 export async function fetchSupabaseData({ seedData } = {}) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { data: null, error: cfgError }
 
   if (inFlightFetch) return inFlightFetch
@@ -377,7 +409,7 @@ export async function fetchSupabaseData({ seedData } = {}) {
 }
 
 export async function upsertJournal(entry) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -400,7 +432,7 @@ export async function upsertJournal(entry) {
 }
 
 export async function upsertJournals(entries) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
   if (!entries.length) return { success: true }
 
@@ -420,7 +452,7 @@ export async function upsertJournals(entries) {
 }
 
 export async function deleteJournalById(id) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -433,7 +465,7 @@ export async function deleteJournalById(id) {
 }
 
 export async function upsertProject(entry) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -446,7 +478,7 @@ export async function upsertProject(entry) {
 }
 
 export async function deleteProjectById(id) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -459,7 +491,7 @@ export async function deleteProjectById(id) {
 }
 
 export async function updateMemberProfile(id, patch) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -493,7 +525,7 @@ export async function updateMemberProfile(id, patch) {
 }
 
 export async function updateMemberPassword(id, password) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -506,7 +538,7 @@ export async function updateMemberPassword(id, password) {
 }
 
 export async function insertMember(member) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -523,7 +555,7 @@ export async function insertMember(member) {
 }
 
 export async function deleteMemberById(id) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -536,7 +568,7 @@ export async function deleteMemberById(id) {
 }
 
 export async function upsertCompanyProfile(company) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
   if (!extendedTablesEnabled || missingOptionalTables.has('company_profile')) {
     return { success: true, mode: 'local' }
@@ -564,7 +596,7 @@ export async function upsertCompanyProfile(company) {
 }
 
 export async function upsertDocumentations(documentations) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
   if (!extendedTablesEnabled || missingOptionalTables.has('documentations')) {
     return { success: true, mode: 'local' }
@@ -592,7 +624,7 @@ export async function upsertDocumentations(documentations) {
 }
 
 export async function clearJournalsAndProjects() {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {
@@ -609,7 +641,7 @@ export async function clearJournalsAndProjects() {
 }
 
 export async function syncAllToSupabase(data) {
-  const { client, error: cfgError } = ensureClient()
+  const { client, error: cfgError } = await ensureClient()
   if (cfgError) return { success: false, error: cfgError }
 
   try {

@@ -19,15 +19,15 @@ import {
 import { CloseIcon } from './Icons'
 
 const CATEGORIES = [
-  'Orientasi',
-  'Analisis',
-  'Perancangan',
+  'Administrasi',
+  'IT Support',
+  'Operator',
   'Pengembangan',
+  'Orientasi',
   'Pengujian',
-  'Deployment',
   'Dokumentasi',
-  'Survei',
-  'Konfigurasi',
+  'WFH',
+  'Izin / Sakit',
 ]
 
 function compressImageFile(file, maxWidth = 960, quality = 0.82) {
@@ -1087,7 +1087,7 @@ export default function Dashboard({
                 </div>
                 <div className="mt-2 overflow-hidden rounded border border-[var(--border-rule)] bg-[var(--bg-subtle)]">
                   <img
-                    src={companyForm.heroPhotoUrl || '/hero/fotosatu.jpg'}
+                    src={companyForm.heroPhotoUrl || '/hero/fotosatu.webp'}
                     alt="Pratinjau background foto landscape Hero"
                     width="800"
                     height="450"

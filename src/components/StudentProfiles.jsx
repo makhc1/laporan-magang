@@ -1,5 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { gsap, refreshScrollTriggers } from '../lib/smoothScroll'
 import { getInitials, pad } from '../lib/utils'
 import { ExternalLinkIcon } from './Icons'
@@ -9,6 +8,10 @@ function StudentPortrait({ member }) {
   const frameRef = useRef(null)
   const imgRef = useRef(null)
   const src = member.photoUrl
+
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
 
   useLayoutEffect(() => {
     const frame = frameRef.current
@@ -29,7 +32,7 @@ function StudentPortrait({ member }) {
               trigger: frame,
               start: 'top bottom',
               end: 'bottom top',
-              scrub: 0.6,
+              scrub: true,
             },
           },
         )
@@ -67,15 +70,16 @@ function StudentPortrait({ member }) {
         alt={`Foto profil ${member.name}, ${member.role}`}
         width="360"
         height="450"
+        loading="lazy"
         decoding="async"
         onError={() => setFailed(true)}
-        className="aspect-[4/5] w-full object-cover object-top will-change-transform"
+        className="aspect-[4/5] w-full object-cover object-top"
       />
     </div>
   )
 }
 
-export default function StudentProfiles({
+function StudentProfiles({
   members,
   activeMember,
   journals,
@@ -85,7 +89,19 @@ export default function StudentProfiles({
   onOpenDashboard,
 }) {
   const sectionRef = useRef(null)
-  const reduce = useReducedMotion()
+
+  const journalCountByMember = useMemo(() => {
+    const counts = new Map()
+    for (const j of journals) {
+      counts.set(j.memberId, (counts.get(j.memberId) || 0) + 1)
+    }
+    return counts
+  }, [journals])
+
+  const memberProjects = useMemo(
+    () => (activeMember ? projects.filter((p) => p.memberId === activeMember.id) : []),
+    [activeMember, projects],
+  )
 
   useLayoutEffect(() => {
     const section = sectionRef.current
@@ -156,8 +172,7 @@ export default function StudentProfiles({
 
   if (!activeMember) return null
 
-  const memberProjects = projects.filter((p) => p.memberId === activeMember.id)
-  const memberJournalCount = journals.filter((j) => j.memberId === activeMember.id).length
+  const memberJournalCount = journalCountByMember.get(activeMember.id) || 0
   const socialLinks = [
     activeMember.social?.github
       ? { label: 'GitHub', href: activeMember.social.github }
@@ -225,7 +240,7 @@ export default function StudentProfiles({
         >
           {members.map((m, idx) => {
             const isSelected = m.id === activeMember.id
-            const count = journals.filter((j) => j.memberId === m.id).length
+            const count = journalCountByMember.get(m.id) || 0
             return (
               <button
                 key={m.id}
@@ -264,16 +279,11 @@ export default function StudentProfiles({
         </div>
 
         {/* Kartu Portofolio Utama Anggota Terpilih */}
-        <AnimatePresence mode="wait">
-          <motion.article
-            key={activeMember.id}
-            role="tabpanel"
-            initial={reduce ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
-            transition={{ duration: 0.22 }}
-            className="surface-card overflow-hidden"
-          >
+        <article
+          key={activeMember.id}
+          role="tabpanel"
+          className="surface-card tabpanel-enter overflow-hidden"
+        >
             <div className="grid lg:grid-cols-12">
               {/* Kolom Kiri (4 cols): Foto & Biodata Akademik */}
               <div className="border-b border-[var(--border-rule)] bg-[var(--bg-elevated)] p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
@@ -291,14 +301,14 @@ export default function StudentProfiles({
                 </div>
 
                 <dl className="mt-4 divide-y divide-[var(--border-rule)] text-xs">
-                  <div className="grid grid-cols-[100px_1fr] gap-2 py-2.5">
-                    <dt className="font-mono text-[var(--text-muted)]">NIS</dt>
-                    <dd className="font-mono font-medium text-[var(--text-primary)]">
-                      {activeMember.nis && activeMember.nis !== '[ISI NIS]'
-                        ? activeMember.nis
-                        : 'Belum diisi'}
-                    </dd>
-                  </div>
+                  {activeMember.nis && activeMember.nis !== '[ISI NIS]' ? (
+                    <div className="grid grid-cols-[100px_1fr] gap-2 py-2.5">
+                      <dt className="font-mono text-[var(--text-muted)]">NIS</dt>
+                      <dd className="font-mono font-medium text-[var(--text-primary)]">
+                        {activeMember.nis}
+                      </dd>
+                    </div>
+                  ) : null}
                   <div className="grid grid-cols-[100px_1fr] gap-2 py-2.5">
                     <dt className="font-mono text-[var(--text-muted)]">Kelas</dt>
                     <dd className="font-medium text-[var(--text-primary)]">
@@ -331,33 +341,38 @@ export default function StudentProfiles({
                   </div>
                 </dl>
 
-                {/* Tautan Sosial Profesional (Hanya muncul bila diisi) */}
-                <div className="mt-4 border-t border-[var(--border-rule)] pt-4">
-                  <div className="font-mono text-[11px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
-                    Kontak &amp; Media Sosial Profesional
-                  </div>
-                  {socialLinks.length ? (
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      {socialLinks.map((link) => (
-                        <a
-                          key={link.label}
-                          href={link.href}
-                          target={link.href.startsWith('mailto:') ? undefined : '_blank'}
-                          rel={link.href.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--brand-navy)] hover:bg-[var(--brand-navy-soft)]"
-                        >
-                          <span>{link.label}</span>
-                          <ExternalLinkIcon size={12} />
-                        </a>
-                      ))}
+                {/* Tautan Sosial Profesional (Hanya muncul bila diisi, atau pengingat saat login) */}
+                {socialLinks.length || session ? (
+                  <div className="mt-4 border-t border-[var(--border-rule)] pt-4">
+                    <div className="font-mono text-[11px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                      Kontak &amp; Media Sosial Profesional
                     </div>
-                  ) : (
-                    <p className="mt-1.5 font-mono text-[11px] text-[var(--text-muted)]">
-                      Tautan GitHub, LinkedIn, atau Email dapat ditambahkan melalui Dashboard &gt;
-                      Tab Profil Siswa.
-                    </p>
-                  )}
-                </div>
+                    {socialLinks.length ? (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {socialLinks.map((link) => (
+                          <a
+                            key={link.label}
+                            href={link.href}
+                            target={link.href.startsWith('mailto:') ? undefined : '_blank'}
+                            rel={link.href.startsWith('mailto:') ? undefined : 'noopener noreferrer'}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--brand-navy)] hover:bg-[var(--brand-navy-soft)]"
+                          >
+                            <span>{link.label}</span>
+                            <ExternalLinkIcon size={12} />
+                          </a>
+                        ))}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onOpenDashboard('profile')}
+                        className="btn-ghost-sm no-print mt-2 text-xs"
+                      >
+                        Tambah GitHub / LinkedIn / Email
+                      </button>
+                    )}
+                  </div>
+                ) : null}
               </div>
 
               {/* Kolom Kanan (8 cols): Ringkasan, Kompetensi, Software/Tools, Pengalaman, Proyek */}
@@ -458,8 +473,7 @@ export default function StudentProfiles({
                 </div>
               </div>
             </div>
-          </motion.article>
-        </AnimatePresence>
+          </article>
 
         {/* Tabel Ringkasan Seluruh Anggota (terutama membantu penilai & mode cetak PDF) */}
         <div data-gsap="student-table" className="surface-card mt-8 overflow-x-auto">
@@ -505,3 +519,5 @@ export default function StudentProfiles({
     </section>
   )
 }
+
+export default memo(StudentProfiles)

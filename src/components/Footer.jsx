@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { SCHOOL_INFO } from '../data/seed'
 import { gsap } from '../lib/smoothScroll'
 import { NAV_ITEMS } from './Nav'
@@ -28,8 +28,9 @@ const FOOTER_MAPS = [
   },
 ]
 
-export default function Footer({
+function Footer({
   company,
+  members = [],
   session,
   onNavigateSection,
   onOpenDashboard,
@@ -37,6 +38,29 @@ export default function Footer({
   onPrint,
 }) {
   const footerRef = useRef(null)
+  const mapsSentinelRef = useRef(null)
+  const [mapsReady, setMapsReady] = useState(false)
+
+  // Muat iframe Google Maps hanya saat pengguna mendekati footer (menghemat bandwidth & beban render awal)
+  useEffect(() => {
+    if (mapsReady) return undefined
+    const target = mapsSentinelRef.current
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      setMapsReady(true)
+      return undefined
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setMapsReady(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '500px 0px' },
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [mapsReady])
 
   useLayoutEffect(() => {
     const footer = footerRef.current
@@ -78,10 +102,11 @@ export default function Footer({
           <div data-gsap="footer-col" className="lg:col-span-5">
             <div className="flex items-center gap-3">
               <img
-                src={company?.logoUrl || '/logo-kemhan.png'}
+                src={company?.logoUrl || '/logo-kemhan.webp'}
                 alt="Logo Kementerian Pertahanan RI"
                 width="40"
                 height="40"
+                loading="lazy"
                 decoding="async"
                 className="h-10 w-10 shrink-0 object-contain"
               />
@@ -102,6 +127,36 @@ export default function Footer({
             <p className="mt-2 font-mono text-[11px] text-[var(--text-muted)]">
               Sekolah: {SCHOOL_INFO.address}
             </p>
+            {members.length ? (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                <strong className="font-semibold text-[var(--text-primary)]">Tim XI RPL:</strong>{' '}
+                {members.map((m) => m.fullName || m.name).join(', ')}
+              </p>
+            ) : null}
+            <div className="mt-3 flex flex-wrap gap-3 text-xs">
+              {SCHOOL_INFO.website ? (
+                <a
+                  href={SCHOOL_INFO.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--brand-navy)] hover:underline"
+                >
+                  <span>Situs SMKN 20 Jakarta</span>
+                  <ExternalLinkIcon size={12} />
+                </a>
+              ) : null}
+              {company?.website ? (
+                <a
+                  href={company.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[var(--brand-navy)] hover:underline"
+                >
+                  <span>Situs Ditjen Kuathan</span>
+                  <ExternalLinkIcon size={12} />
+                </a>
+              ) : null}
+            </div>
           </div>
 
           {/* Zona 2: Navigasi Langsung 4 Menu Utama & Aksi Cepat */}
@@ -152,6 +207,7 @@ export default function Footer({
 
         {/* Peta Lokasi: SMKN 20 Jakarta & Ditjen Kuathan Kemhan RI */}
         <div
+          ref={mapsSentinelRef}
           data-gsap="footer-col"
           className="border-b border-[var(--border-rule)] py-8"
           aria-label="Peta lokasi sekolah dan instansi magang"
@@ -197,16 +253,25 @@ export default function Footer({
                 </div>
 
                 <div className="no-print bg-[var(--bg-canvas)]">
-                  <iframe
-                    src={loc.embedUrl}
-                    title={`Peta lokasi ${loc.name}`}
-                    width="600"
-                    height="220"
-                    loading="lazy"
-                    referrerPolicy="no-referrer-when-downgrade"
-                    allowFullScreen
-                    className="footer-map-frame"
-                  />
+                  {mapsReady ? (
+                    <iframe
+                      src={loc.embedUrl}
+                      title={`Peta lokasi ${loc.name}`}
+                      width="600"
+                      height="220"
+                      loading="lazy"
+                      referrerPolicy="no-referrer-when-downgrade"
+                      allowFullScreen
+                      className="footer-map-frame"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-[220px] items-center justify-center font-mono text-xs text-[var(--text-muted)]"
+                      aria-hidden="true"
+                    >
+                      Memuat peta lokasi...
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -224,3 +289,5 @@ export default function Footer({
     </footer>
   )
 }
+
+export default memo(Footer)
