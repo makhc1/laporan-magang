@@ -371,14 +371,10 @@ export default function App({ defaultView = '' }) {
           onOpenLogin={openLogin}
         />
 
-        {/* Menu 3: Dokumentasi (Galeri Foto Berizin, Video & Protokol Kemhan RI) */}
+        {/* Menu 3: Dokumentasi (Protokol Area Terbatas Kemhan RI) */}
         <DocumentationGallery
           company={data.company}
-          documentations={data.documentations}
-          members={members}
-          session={session}
           onNavigateSection={navigateSection}
-          onOpenDashboard={openDashboard}
         />
 
         {/* Menu 4: Tentang Kami (Profil Siswa 5 Anggota) */}

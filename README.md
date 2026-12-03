@@ -22,24 +22,21 @@ Website laporan kegiatan Praktik Kerja Lapangan (PKL) siswa Kelas XI Rekayasa Pe
 2. **Menu 2: Daily Activity / Jurnal Kegiatan (`#kegiatan`)**
    - Memuat jurnal kegiatan kronologis selama periode 1 Oktober sampai 30 November 2026 (24 entri seed offline, tersinkronisasi penuh dengan data live Supabase) dengan **5 komponen wajib** pada setiap entri: **Tanggal, Hari, Aktivitas, Deskripsi, dan Hasil**.
    - Dilengkapi pencarian kata kunci real-time, filter bulan (Oktober / November / Semua), filter per anggota, 3 pilihan tampilan (**Timeline Interaktif**, **Tabel 5 Kolom**, dan **Kalender Kegiatan** dengan modal multi-entri per tanggal), modal rincian aktivitas, serta grafik statistik periode dan distribusi kategori.
-3. **Menu 3: Dokumentasi (`#dokumentasi`)**
-   - Menyertakan keterangan **Protokol Area Terbatas Kemhan RI** (larangan pemotretan ruang kerja internal, server, dan dokumen rahasia).
-   - Menampilkan **1 video dokumentasi lokal MP4** (`public/video/dokumentasi-magang-2026.mp4`) yang diputar langsung di website (serta mendukung embed YouTube melalui Dashboard) dan tautan kanal YouTube resmi Kemhan RI.
-   - Menampilkan galeri **10 foto berizin dan tangkapan layar hasil kerja non-rahasia** lengkap dengan keterangan (`<figure>` / `<figcaption>`), filter 6 kategori (*Lingkungan Kerja, Aktivitas Pekerjaan, Briefing / Diskusi, Proses Pengerjaan Proyek, Hasil Kerja, Tim & Pembimbing*), serta **Image Lightbox** dengan navigasi tombol dan keyboard (`ArrowLeft`, `ArrowRight`, `Escape`).
+3. **Menu 3: Protokol Dokumentasi (`#dokumentasi`)**
+   - Menampilkan **Protokol Area Terbatas Kemhan RI** (`RESTRICTED AREA`) yang menjelaskan larangan pemotretan dan perekaman video di dalam gedung, ruang kerja, area server, serta dokumen kedinasan Kementerian Pertahanan RI, disertai 4 poin aturan pengamanan dan tautan ke Daily Activity, Situs Resmi Ditjen Kuathan, dan YouTube Kemhan RI.
 4. **Menu 4: Tentang Kami / Profil Siswa (`#tentang`)**
    - Menampilkan portofolio lengkap masing-masing dari 5 siswa: foto profil, nama lengkap, NIS, kelas XI RPL, jurusan RPL, nama sekolah SMK Negeri 20 Jakarta, tempat magang, bidang kompetensi yang dikuasai, software/tools yang digunakan, pengalaman magang, proyek hasil kerja, tabel ringkasan tim, serta tautan media sosial profesional.
 
-## Fitur Interaktif JavaScript (8 dari 8 Opsi) & Poin Bonus
+## Fitur Interaktif JavaScript (7 dari 8 Opsi) & Poin Bonus
 
-- **8 Fitur Interaktif JavaScript:**
+- **7 Fitur Interaktif JavaScript:**
   1. **Mobile Navigation:** Menu hamburger responsif pada layar smartphone dan tablet
   2. **Search Daily Activity:** Pencarian jurnal kegiatan real-time lintas tanggal, judul, deskripsi, hasil, dan anggota
   3. **Filter Bulan:** Penyaring kegiatan Oktober 2026, November 2026, atau Semua
-  4. **Image Lightbox:** Modal perbesar foto galeri dengan navigasi klik dan keyboard (`ArrowLeft` / `ArrowRight` / `Escape`)
-  5. **Back to Top:** Tombol cepat kembali ke bagian atas halaman
-  6. **Dark / Light Mode:** Pengubah tema terang dan gelap yang tersimpan otomatis di `localStorage`
-  7. **Interactive Timeline:** Akordeon linimasa kegiatan + modal rincian 5 komponen
-  8. **Active Navigation (Scroll Spy):** Penanda otomatis menu bagian yang sedang dilihat
+  4. **Back to Top:** Tombol cepat kembali ke bagian atas halaman
+  5. **Dark / Light Mode:** Pengubah tema terang dan gelap yang tersimpan otomatis di `localStorage`
+  6. **Interactive Timeline:** Akordeon linimasa kegiatan + modal rincian 5 komponen
+  7. **Active Navigation (Scroll Spy):** Penanda otomatis menu bagian yang sedang dilihat
 - **Poin Bonus Terimplementasi:**
   - Animasi loading awal (`LoadingScreen`) yang menghormati `prefers-reduced-motion`
   - Animasi scroll dan parallax halus (GSAP ScrollTrigger + Lenis)
@@ -48,11 +45,11 @@ Website laporan kegiatan Praktik Kerja Lapangan (PKL) siswa Kelas XI Rekayasa Pe
   - Modal detail aktivitas
   - QR Code SVG murni offline (ISO/IEC 18004) menuju alamat website
   - Cetak / Export laporan ke PDF (`@media print` bersih untuk mode terang maupun gelap)
-  - Dashboard pengelolaan mandiri (CRUD Jurnal 5 komponen, Biodata Instansi, Dokumentasi Foto/Video, Profil Siswa, Backup/Import JSON) dengan dukungan **Supabase Realtime** + **Mode Cadangan Lokal (Offline Ready)**
+  - Dashboard pengelolaan mandiri (CRUD Jurnal 5 komponen, Biodata Instansi, Profil Siswa, Backup/Import JSON) dengan dukungan **Supabase Realtime** + **Mode Cadangan Lokal (Offline Ready)**
 
 ## Teknologi yang Dipakai
 
-- **React 19 + Vite 8 (JavaScript ES2022+):** Framework utama berbasis komponen dengan JSX yang merender struktur **HTML5 semantik** (`header`, `nav`, `main`, `section`, `article`, `aside`, `figure`, `figcaption`, `table`, `dl`, `video`, `footer`) serta build produksi statis siap deploy
+- **React 19 + Vite 8 (JavaScript ES2022+):** Framework utama berbasis komponen dengan JSX yang merender struktur **HTML5 semantik** (`header`, `nav`, `main`, `section`, `article`, `aside`, `figure`, `figcaption`, `table`, `dl`, `footer`) serta build produksi statis siap deploy
 - **Tailwind CSS 4 + CSS3:** Sistem token warna Merah-Putih-Emas Kemhan RI (Light/Dark via CSS variables), tipografi *Newsreader*, *Plus Jakarta Sans*, *IBM Plex Mono*, responsivitas multi-perangkat, dan tata letak cetak `@media print`
 - **React Router 7:** Navigasi rute anggota (`/squad/:memberId`), `/login`, dan `/dashboard`
 - **GSAP ScrollTrigger & Lenis:** Animasi scroll dan smooth scrolling yang menghormati `prefers-reduced-motion`

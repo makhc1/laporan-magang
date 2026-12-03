@@ -89,8 +89,8 @@ export default function LoginPage({ members = [], logoUrl, onSuccess, onCancel }
             </h1>
             <p className="mt-4 max-w-[54ch] text-sm leading-relaxed text-[var(--text-secondary)] md:text-base">
               Gunakan akun masing-masing siswa atau akun administrator untuk mengisi jurnal
-              kegiatan harian 5 komponen, melengkapi biodata instansi dan pembimbing, mengunggah
-              foto atau tautan video dokumentasi, serta memperbarui profil siswa.
+              kegiatan harian 5 komponen, melengkapi biodata instansi dan pembimbing, serta
+              memperbarui profil siswa.
             </p>
 
             {/* Pilih cepat akun */}

@@ -62,8 +62,7 @@ function Hero({
   const cardColRef = useRef(null)
   const reduce = usePrefersReducedMotion()
 
-  const { company, members, journals, documentations } = data
-  const photoCount = documentations?.photos?.length || 0
+  const { company, members, journals } = data
 
   const customHeroUrl = String(company.heroPhotoUrl || '').trim()
   const slides = customHeroUrl
@@ -263,7 +262,7 @@ function Hero({
     <section
       id="beranda"
       ref={sectionRef}
-      className="relative overflow-hidden border-b border-[var(--border-rule)] bg-[var(--bg-canvas)] pt-[7.5rem] pb-12 md:pt-[8.5rem] md:pb-16 lg:pt-[9.5rem] lg:pb-20"
+      className="relative overflow-hidden border-b border-[var(--border-rule)] bg-[var(--bg-canvas)] pt-[4.65rem] pb-12 md:pt-[4.75rem] md:pb-16 lg:pt-[4.85rem] lg:pb-20"
     >
       {/* Background Foto Landscape Tim Magang (4 foto asli) + Parallax Layer */}
       <div className="no-print pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
@@ -303,7 +302,7 @@ function Hero({
         {/* Garis kepala editorial atas */}
         <div
           data-gsap="hero-topbar"
-          className="mb-8 flex flex-wrap items-center justify-between gap-2 border-y border-[var(--border-strong)]/70 bg-transparent py-2.5 font-mono text-xs text-[var(--text-primary)]"
+          className="mb-5 flex flex-wrap items-center justify-between gap-2 border-y border-[var(--border-strong)]/70 bg-transparent py-2 font-mono text-xs text-[var(--text-primary)]"
         >
           <span>LAPORAN KEGIATAN MAGANG INDUSTRI · {SCHOOL_INFO.grade.toUpperCase()}</span>
           <span className="font-semibold text-[var(--brand-gold-text)]">
@@ -335,7 +334,7 @@ function Hero({
               Arsip kegiatan Praktik Kerja Lapangan (PKL) selama dua bulan oleh lima peserta
               didik kelas XI RPL di {company.name}, {company.parentInstitution}. Website ini
               merangkum profil instansi penempatan, jurnal kegiatan harian terverifikasi,
-              dokumentasi foto dan video berizin, serta portofolio kompetensi seluruh anggota tim.
+              ketentuan dokumentasi terbatas instansi, serta portofolio kompetensi seluruh anggota tim.
             </p>
 
             {/* Aksi spesifik kontekstual (R-15) */}
@@ -460,10 +459,10 @@ function Hero({
                 </div>
                 <div className="subtle-panel px-3.5 py-3">
                   <div className="font-serif text-2xl font-bold text-[var(--brand-red)]">
-                    <AnimatedCount value={photoCount} suffix=" + 1" />
+                    Restricted
                   </div>
                   <div className="font-mono text-[11px] text-[var(--text-muted)]">
-                    Foto &amp; Video Berizin
+                    Dokumentasi Area Gedung
                   </div>
                 </div>
                 <div className="subtle-panel px-3.5 py-3">
