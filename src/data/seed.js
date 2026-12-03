@@ -11,6 +11,9 @@ export const COMPANY_DEFAULT = {
   shortName: 'Ditjen Kuathan Kemhan RI',
   logoUrl: '/logo-kemhan.webp',
   heroPhotoUrl: '',
+  buildingPhotoUrl: '/docs/gedung-kuathan.webp',
+  buildingPhotoCaption:
+    'Lingkungan kawasan gedung Direktorat Jenderal Kekuatan Pertahanan (Ditjen Kuathan) Kemhan RI, Jl. Tanah Abang Timur No. 7, Jakarta Pusat.',
   address: 'Jl. Tanah Abang Timur No. 7, Gambir, Jakarta Pusat 10110',
   phone: '',
   website: 'https://www.kemhan.go.id/kuathan',

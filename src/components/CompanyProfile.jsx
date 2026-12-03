@@ -1,6 +1,80 @@
-import { memo, useLayoutEffect, useRef } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from '../lib/smoothScroll'
-import { ExternalLinkIcon } from './Icons'
+import { ExternalLinkIcon, MapPinIcon } from './Icons'
+
+function BuildingPortraitCard({ company, session, onOpenDashboard }) {
+  const [imgFailed, setImgFailed] = useState(false)
+  const photoUrl = String(company.buildingPhotoUrl || '').trim()
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [photoUrl])
+
+  const hasValidPhoto = Boolean(photoUrl) && !imgFailed
+
+  return (
+    <figure className="surface-card card-ceremonial-top overflow-hidden">
+      <div className="relative bg-[var(--bg-subtle)]">
+        {hasValidPhoto ? (
+          <img
+            src={photoUrl}
+            alt={`Foto portrait gedung ${company.shortName || company.name}`}
+            width="480"
+            height="600"
+            loading="lazy"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+            className="aspect-[4/5] w-full object-cover object-center"
+          />
+        ) : (
+          <div
+            className="flex aspect-[4/5] w-full flex-col items-center justify-center p-6 text-center"
+            role="img"
+            aria-label="Placeholder foto portrait gedung Ditjen Kuathan Kemhan RI"
+          >
+            <div className="flex h-full w-full flex-col items-center justify-center rounded border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)]/75 px-5 py-6">
+              <span className="flex h-12 w-12 items-center justify-center rounded border border-[var(--brand-red)]/35 bg-[var(--brand-red-soft)] text-[var(--brand-red)]">
+                <MapPinIcon size={22} />
+              </span>
+              <span className="mt-4 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--brand-gold-text)]">
+                Slot Foto Gedung · Portrait 4:5
+              </span>
+              <p className="mt-1.5 font-serif text-lg font-semibold leading-snug text-[var(--text-primary)]">
+                Gedung Ditjen Kuathan Kemhan RI
+              </p>
+              <p className="mt-2 max-w-[26ch] text-xs leading-relaxed text-[var(--text-muted)]">
+                Placeholder foto portrait gedung instansi. Unggah foto asli melalui Dashboard atau
+                pasang file gambar di proyek.
+              </p>
+              {session ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDashboard?.('company')}
+                  className="btn-outline no-print mt-4 text-xs"
+                >
+                  Unggah Foto Gedung
+                </button>
+              ) : null}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <figcaption className="border-t border-[var(--border-rule)] bg-[var(--bg-surface)] px-4 py-3">
+        <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--brand-red)]">
+          <span>Lingkungan Gedung Instansi</span>
+          <span className="text-[var(--text-muted)]">
+            {hasValidPhoto ? 'Jakarta Pusat' : 'Placeholder'}
+          </span>
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+          {company.buildingPhotoCaption ||
+            `Lingkungan kawasan ${company.name}, ${company.address}`}
+        </p>
+      </figcaption>
+    </figure>
+  )
+}
 
 function CompanyProfile({ company, session, onOpenDashboard }) {
   const sectionRef = useRef(null)
@@ -138,8 +212,16 @@ function CompanyProfile({ company, session, onOpenDashboard }) {
         </div>
 
         <div className="grid items-start gap-10 lg:grid-cols-12">
-          {/* Kolom Kiri (4 kolom): Kartu Identitas Instansi + Pembimbing Industri */}
-          <div data-gsap="company-sidebar" className="space-y-6 lg:sticky lg:top-24 lg:col-span-4">
+          {/* Kolom Kiri (4 kolom): Foto Portrait Gedung + Kartu Identitas Instansi + Pembimbing Industri */}
+          <div data-gsap="company-sidebar" className="space-y-6 lg:col-span-4">
+            <div className="mx-auto max-w-[340px] lg:max-w-none">
+              <BuildingPortraitCard
+                company={company}
+                session={session}
+                onOpenDashboard={onOpenDashboard}
+              />
+            </div>
+
             <div className="subtle-panel p-6">
               {/* Logo / Monogram Jujur */}
               <div className="mb-5 flex items-center gap-4">

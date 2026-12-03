@@ -134,6 +134,12 @@ function readLocalState() {
             ...parsed.company,
             address: normalizeAddress(parsed.company.address, base.company.address),
             logoUrl: normalizeLogoUrl(parsed.company.logoUrl, base.company.logoUrl),
+            buildingPhotoUrl:
+              String(parsed.company.buildingPhotoUrl || '').trim() ||
+              base.company.buildingPhotoUrl,
+            buildingPhotoCaption:
+              String(parsed.company.buildingPhotoCaption || '').trim() ||
+              base.company.buildingPhotoCaption,
             supervisorName: normalizeSupervisorName(
               parsed.company.supervisorName,
               base.company.supervisorName,
@@ -260,6 +266,11 @@ export function useData() {
       ...rawCompany,
       address: normalizeAddress(rawCompany?.address, base.company.address),
       logoUrl: normalizeLogoUrl(rawCompany?.logoUrl, base.company.logoUrl),
+      buildingPhotoUrl:
+        String(rawCompany?.buildingPhotoUrl || '').trim() || base.company.buildingPhotoUrl,
+      buildingPhotoCaption:
+        String(rawCompany?.buildingPhotoCaption || '').trim() ||
+        base.company.buildingPhotoCaption,
       supervisorName: normalizeSupervisorName(
         rawCompany?.supervisorName,
         base.company.supervisorName,

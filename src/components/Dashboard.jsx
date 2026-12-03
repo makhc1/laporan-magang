@@ -256,6 +256,18 @@ export default function Dashboard({
     }
   }
 
+  const handleBuildingPhotoUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const dataUrl = await compressImageFile(file, 960, 0.85)
+      setCompanyForm((prev) => ({ ...prev, buildingPhotoUrl: dataUrl }))
+      showMsg('Foto portrait gedung siap disimpan. Klik Simpan Biodata Instansi untuk menerapkan.')
+    } catch (err) {
+      showMsg(err.message, 'err')
+    }
+  }
+
   const handleSaveCompany = async (event) => {
     event.preventDefault()
     const isStillPlaceholder = String(companyForm.supervisorName || '').includes('[ISI')
@@ -1095,6 +1107,59 @@ export default function Dashboard({
                     className="aspect-[16/9] max-h-48 w-full object-cover"
                   />
                 </div>
+              </div>
+              <div className="field-label md:col-span-2">
+                <span>Foto Portrait Gedung Instansi (Menu 1 · Rasio 4:5)</span>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    aria-label="URL foto portrait gedung instansi"
+                    className="field-input min-w-[220px] flex-1"
+                    placeholder="/gedung-kuathan.webp atau https://... atau unggah file di samping"
+                    value={companyForm.buildingPhotoUrl || ''}
+                    onChange={(e) =>
+                      setCompanyForm((c) => ({ ...c, buildingPhotoUrl: e.target.value }))
+                    }
+                  />
+                  <label className="btn-outline shrink-0 text-xs">
+                    Unggah Foto Portrait
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBuildingPhotoUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  {companyForm.buildingPhotoUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => setCompanyForm((c) => ({ ...c, buildingPhotoUrl: '' }))}
+                      className="btn-ghost-sm shrink-0 text-xs"
+                    >
+                      Hapus Foto
+                    </button>
+                  ) : null}
+                </div>
+                <input
+                  aria-label="Keterangan foto gedung instansi"
+                  className="field-input mt-2"
+                  placeholder="Keterangan / caption foto gedung Ditjen Kuathan..."
+                  value={companyForm.buildingPhotoCaption || ''}
+                  onChange={(e) =>
+                    setCompanyForm((c) => ({ ...c, buildingPhotoCaption: e.target.value }))
+                  }
+                />
+                {companyForm.buildingPhotoUrl ? (
+                  <div className="mt-2 max-w-[200px] overflow-hidden rounded border border-[var(--border-rule)] bg-[var(--bg-subtle)]">
+                    <img
+                      src={companyForm.buildingPhotoUrl}
+                      alt="Pratinjau foto portrait gedung instansi"
+                      width="200"
+                      height="250"
+                      decoding="async"
+                      className="aspect-[4/5] w-full object-cover"
+                    />
+                  </div>
+                ) : null}
               </div>
               <label className="field-label md:col-span-2">
                 <span>Bidang Usaha / Sektor</span>
