@@ -88,7 +88,7 @@ Hasil build produksi berada di folder `dist/` dan siap dipublikasikan ke Vercel,
 ## Link Website Online
 
 - **Repositori GitHub:** `https://github.com/makhc1/laporan-magang`
-- **Tautan Publikasi Online:** *(Isi URL Vercel / GitHub Pages setelah proses deploy terbaru)*
+- **Tautan Publikasi Online:** *https://laporan-magang-beta.vercel.app/*
 
 ## Akun Login Dashboard
 
