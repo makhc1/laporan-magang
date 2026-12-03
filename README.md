@@ -9,11 +9,11 @@ Website laporan kegiatan Praktik Kerja Lapangan (PKL) siswa Kelas XI Rekayasa Pe
 - **Instansi Penempatan:** Direktorat Jenderal Kekuatan Pertahanan (Ditjen Kuathan) Kementerian Pertahanan RI, Jl. Tanah Abang Timur No. 7, Gambir, Jakarta Pusat 10110
 - **Pembimbing Industri:** Mayor Surono (Pembimbing Magang, Tata Usaha (TU) Setditjen Kuathan Kemhan RI)
 - **Anggota Kelompok (5 Siswa):**
-  1. **Ahmad Putra Ramadhan** (NIS: `14425`) · Pengembangan Web / Web Developer
-  2. **Abimanyu Wisnu Mukti** (NIS: `14424`) · Jaringan LAN / Network Admin
-  3. **Rafly Maulana Ismail** (NIS: `14452`) · E-Arsip & Database / Database Engineer
-  4. **Fero Safa Wahyudi** (NIS: `14436`) · Dashboard & Monitoring / Dashboard Analyst
-  5. **Alfi Masrur Kurnianto** (NIS: `14445`) · Desain & Laporan / UI/UX & Dokumentasi
+  1. **Ahmad Putra Ramadhan** (NIS: `14425`) · Insiptala / IT Helper & Support
+  2. **Abimanyu Wisnu Mukti** (NIS: `14424`) · TU / Administrasi TU SDM
+  3. **Rafly Maulana Ismail** (NIS: `14452`) · TU / Adminsitrasi TU Materiil
+  4. **Fero Safa Wahyudi** (NIS: `14436`) ·  Insiptala / Administrasi Insiptala
+  5. **Alfi Masrur Kurnianto** (NIS: `14445`) · TU / Administrasi Fasjas
 
 ## Kelengkapan 4 Menu Utama
 
