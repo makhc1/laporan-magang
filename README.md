@@ -52,11 +52,10 @@ Website laporan kegiatan Praktik Kerja Lapangan (PKL) siswa Kelas XI Rekayasa Pe
 
 ## Teknologi yang Dipakai
 
-- **HTML5 Semantik:** `header`, `nav`, `main`, `section`, `article`, `aside`, `figure`, `figcaption`, `table`, `dl`, `video`, `footer`
-- **CSS3 & Tailwind CSS 4:** Sistem token warna Merah-Putih-Emas Kemhan RI (Light/Dark), tipografi *Newsreader*, *Plus Jakarta Sans*, *IBM Plex Mono*, dan tata letak cetak `@media print`
-- **JavaScript (ES2022+) + React 19 + Vite 8**
+- **React 19 + Vite 8 (JavaScript ES2022+):** Framework utama berbasis komponen dengan JSX yang merender struktur **HTML5 semantik** (`header`, `nav`, `main`, `section`, `article`, `aside`, `figure`, `figcaption`, `table`, `dl`, `video`, `footer`) serta build produksi statis siap deploy
+- **Tailwind CSS 4 + CSS3:** Sistem token warna Merah-Putih-Emas Kemhan RI (Light/Dark via CSS variables), tipografi *Newsreader*, *Plus Jakarta Sans*, *IBM Plex Mono*, responsivitas multi-perangkat, dan tata letak cetak `@media print`
+- **React Router 7:** Navigasi rute anggota (`/squad/:memberId`), `/login`, dan `/dashboard`
 - **GSAP ScrollTrigger & Lenis:** Animasi scroll dan smooth scrolling yang menghormati `prefers-reduced-motion`
-- **React Router 7:** Navigasi rute anggota (`/squad/:memberId`), `/login`, `/dashboard`
 - **Supabase PostgreSQL + LocalStorage Fallback:** Sinkronisasi realtime saat online dan tetap berjalan penuh secara lokal saat offline
 
 ## Cara Menjalankan Website
@@ -139,4 +138,3 @@ src/
     Icons.jsx                    Ikon SVG antarmuka fungsional
 supabase/
   schema.sql                     Skema PostgreSQL Supabase lengkap dan idempoten
-```
